@@ -765,21 +765,36 @@ body {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 2px;
-  background: var(--panel-bg);
+  gap: 3px;
+  min-width: 132px;
+  background: linear-gradient(155deg, rgba(16, 22, 32, 0.9), rgba(10, 14, 20, 0.84));
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
-  padding: 8px 14px;
+  padding: 9px 14px;
   backdrop-filter: blur(8px);
   z-index: 20;
   pointer-events: none;
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.38);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.44);
 }
 
 #screen-hud.touch-enabled .hud-speedo {
   bottom: auto;
-  top: max(142px, calc(env(safe-area-inset-top) + 128px));
-  right: max(14px, env(safe-area-inset-right));
+  right: auto;
+  left: 50%;
+  top: max(14px, env(safe-area-inset-top));
+  transform: translateX(-50%);
+  align-items: center;
+}
+
+.speedo-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.speedo-icon {
+  font-size: 0.78rem;
+  color: var(--accent);
 }
 
 .speedo-main {
@@ -790,9 +805,9 @@ body {
 
 .speedo-value {
   font-family: var(--font-display);
-  font-size: 2.35rem;
+  font-size: 2.65rem;
   font-weight: 700;
-  line-height: 0.95;
+  line-height: 0.92;
   color: #ffffff;
   font-variant-numeric: tabular-nums;
 }
@@ -809,28 +824,123 @@ body {
   display: flex;
   align-items: center;
   gap: 8px;
+  margin-top: 2px;
 }
 
 .speedo-gear {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 22px;
-  height: 18px;
-  border-radius: 3px;
+  min-width: 24px;
+  height: 19px;
+  border-radius: 4px;
   background: var(--accent);
   color: var(--accent-ink);
   font-family: var(--font-display);
-  font-size: 0.78rem;
+  font-size: 0.8rem;
   font-weight: 700;
+}
+
+.speedo-gear[data-gear='D'] {
+  background: #10b981;
+  color: #062118;
+}
+
+.speedo-gear[data-gear='R'] {
+  background: #ef4444;
+  color: #ffffff;
+}
+
+.speedo-status {
+  font-family: var(--font-display);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--text-muted);
 }
 
 .speedo-car {
   font-family: var(--font-display);
   font-size: 0.76rem;
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.09em;
   color: var(--text-muted);
+}
+
+/* ===== FONT AWESOME ICON ALIGNMENT ===== */
+.btn i,
+.modal-title i,
+.hud-icon-btn i,
+.hud-coords-row i,
+.hud-wallet-icon,
+.hud-mode-icon,
+.interact-icon {
+  display: inline-block;
+  line-height: 1;
+}
+
+.btn i {
+  margin-right: 0.42rem;
+  font-size: 0.92em;
+}
+
+.hud-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hud-coords-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding-top: 4px;
+}
+
+.hud-coords-row i {
+  font-size: 0.68rem;
+  color: var(--accent);
+}
+
+.hud-coords-row .hud-coords {
+  padding-top: 0;
+}
+
+.hud-wallet-icon {
+  font-size: 0.92rem;
+  color: #34d399;
+}
+
+.hud-mode-icon {
+  font-size: 0.78rem;
+  color: var(--accent);
+}
+
+.interact-icon {
+  font-size: 0.85rem;
+  color: var(--accent);
+}
+
+.touch-btn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+}
+
+.touch-btn i {
+  font-size: 1.15rem;
+  line-height: 1;
+}
+
+.touch-btn-label {
+  font-family: var(--font-display);
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1;
 }
 
 /* ===== MOBILE DRIVING CONTROLS ===== */
@@ -858,6 +968,9 @@ body {
   width: 74px;
   height: 74px;
   border-radius: 18px;
+}
+
+.touch-steer-btn i {
   font-size: 1.55rem;
 }
 
@@ -873,10 +986,16 @@ body {
 }
 
 .touch-btn-exit {
-  width: 68px;
+  flex-direction: row;
+  gap: 6px;
+  width: 82px;
   height: 44px;
   border-radius: 12px;
-  font-size: 0.85rem;
+  font-size: 0.82rem;
+}
+
+.touch-btn-exit i {
+  font-size: 0.92rem;
 }
 
 .touch-pedals {
@@ -887,25 +1006,29 @@ body {
 
 .touch-pedal {
   border-radius: 16px;
-  font-size: 0.92rem;
 }
 
 .touch-pedal-rev {
   width: 60px;
-  height: 62px;
+  height: 64px;
 }
 
 .touch-pedal-brake {
-  width: 62px;
-  height: 68px;
-  border-color: rgba(239, 68, 68, 0.72);
+  width: 64px;
+  height: 72px;
+  border-color: rgba(239, 68, 68, 0.82);
+  background: rgba(239, 68, 68, 0.22);
 }
 
 .touch-pedal-gas {
-  width: 74px;
-  height: 92px;
-  border-color: rgba(16, 185, 129, 0.78);
-  background: rgba(16, 185, 129, 0.24);
+  width: 78px;
+  height: 96px;
+  border-color: rgba(16, 185, 129, 0.88);
+  background: rgba(16, 185, 129, 0.26);
+}
+
+.touch-pedal-gas i {
+  font-size: 1.45rem;
 }
 
 @media (max-width: 720px) {
@@ -947,10 +1070,7 @@ body {
     font-size: 0.64rem;
   }
   .hud-speedo {
-    bottom: auto;
-    top: 122px;
-    right: max(14px, env(safe-area-inset-right));
-    padding: 5px 10px;
+    padding: 5px 12px;
   }
   .speedo-value {
     font-size: 1.7rem;

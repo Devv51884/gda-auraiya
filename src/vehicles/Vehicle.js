@@ -7,10 +7,11 @@ import { VEHICLE_CONFIG } from '../config/constants.js';
  * bicycle steering physics, wheel spin/steering animation, body pitch/roll, and glowing brake lights.
  */
 export class Vehicle {
-  constructor(scene, physics, spawn = VEHICLE_CONFIG.spawn) {
+  constructor(scene, physics, spawn = VEHICLE_CONFIG.spawn, sidewalks = []) {
     this.scene = scene;
     this.physics = physics;
     this.spawn = { ...spawn };
+    this.sidewalks = sidewalks;
     this.name = VEHICLE_CONFIG.name;
 
     this.position = new THREE.Vector3(spawn.x, spawn.y, spawn.z);
@@ -18,23 +19,24 @@ export class Vehicle {
     this.heading = spawn.heading ?? -Math.PI * 0.5;
     this.prevHeading = this.heading;
     this.speed = 0; // m/s (+ forward, - reverse)
-    this.steerAngle = 0; // rad (visual + steering angle, + turns left)
+    this.actualSpeed = 0; // m/s measured displacement speed
+    this.steerAngle = 0; // rad (+ turns left)
     this.wheelSpin = 0;
     this.bodyPitch = 0;
     this.bodyRoll = 0;
     this.isOccupied = false;
     this.isBraking = false;
     this.isReversing = false;
+    this.collisionState = 'none'; // 'none' | 'scrape' | 'impact'
+    this.collisionCount = 0;
+    this.lastThrottle = 0;
+    this.groundY = spawn.y;
 
     this.controllerData = this.physics.createVehicleController({
       x: spawn.x,
-      y: spawn.y,
       z: spawn.z,
-      w: VEHICLE_CONFIG.width,
-      h: VEHICLE_CONFIG.height,
-      d: VEHICLE_CONFIG.length,
-      heading: this.heading,
-      stepHeight: VEHICLE_CONFIG.stepHeight,
+      radius: 0.96,
+      sweepY: 1.25,
     });
 
     this.wheelMeshes = [];
@@ -302,12 +304,24 @@ export class Vehicle {
   }
 
   getSpeedKmh() {
-    return Math.round(Math.abs(this.speed) * 3.6);
+    // Report actual measured displacement velocity (never artificially forced)
+    return Math.round(Math.abs(this.actualSpeed) * 3.6);
   }
 
   getGearLabel() {
-    if (Math.abs(this.speed) < 0.25) return 'P';
-    return this.speed < 0 ? 'R' : 'D';
+    if (Math.abs(this.actualSpeed) < 0.25 && Math.abs(this.speed) < 0.25) return 'P';
+    const dir = Math.abs(this.actualSpeed) >= 0.15 ? this.actualSpeed : this.speed;
+    return dir < 0 ? 'R' : 'D';
+  }
+
+  _sampleGroundY(x, z) {
+    for (let i = 0; i < this.sidewalks.length; i++) {
+      const s = this.sidewalks[i];
+      if (x >= s.minX && x <= s.maxX && z >= s.minZ && z <= s.maxZ) {
+        return s.h;
+      }
+    }
+    return VEHICLE_CONFIG.spawn.y;
   }
 
   /** Find a safe collision-free exit position beside the car door. */
@@ -318,10 +332,10 @@ export class Vehicle {
     const rightZ = fwdX;
 
     const candidates = [
-      { x: -rightX, z: -rightZ, dist: 1.95 }, // Driver side (left)
-      { x: rightX, z: rightZ, dist: 1.95 },   // Passenger side (right)
-      { x: -fwdX, z: -fwdZ, dist: 3.1 },      // Rear fallback
-      { x: fwdX, z: fwdZ, dist: 3.1 },        // Front fallback
+      { x: -rightX, z: -rightZ, dist: 2.05 }, // Driver side (left)
+      { x: rightX, z: rightZ, dist: 2.05 },   // Passenger side (right)
+      { x: -fwdX, z: -fwdZ, dist: 3.15 },      // Rear fallback
+      { x: fwdX, z: fwdZ, dist: 3.15 },        // Front fallback
     ];
 
     const origin = { x: this.position.x, y: this.position.y + 0.95, z: this.position.z };
@@ -333,33 +347,34 @@ export class Vehicle {
         [this.collider, playerCollider]
       );
       if (!hit) {
-        return {
-          x: this.position.x + c.x * c.dist,
-          y: this.position.y + 0.08,
-          z: this.position.z + c.z * c.dist,
-        };
+        const ex = this.position.x + c.x * c.dist;
+        const ez = this.position.z + c.z * c.dist;
+        return { x: ex, y: this._sampleGroundY(ex, ez) + 0.04, z: ez };
       }
     }
     return {
       x: this.position.x,
-      y: this.position.y + 2.0,
+      y: this.position.y + 0.5,
       z: this.position.z,
     };
   }
 
   reset() {
-    const { body, halfH } = this.controllerData;
+    const { body, sweepY } = this.controllerData;
     this.heading = this.spawn.heading ?? -Math.PI * 0.5;
     this.prevHeading = this.heading;
     this.speed = 0;
+    this.actualSpeed = 0;
     this.steerAngle = 0;
     this.bodyPitch = 0;
     this.bodyRoll = 0;
+    this.collisionState = 'none';
+    this.collisionCount = 0;
+    this.lastThrottle = 0;
+    this.groundY = this.spawn.y;
     this.position.set(this.spawn.x, this.spawn.y, this.spawn.z);
     this.prevPosition.copy(this.position);
-    const half = this.heading * 0.5;
-    body.setTranslation({ x: this.spawn.x, y: this.spawn.y + halfH, z: this.spawn.z }, true);
-    body.setRotation({ x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) }, true);
+    body.setTranslation({ x: this.spawn.x, y: sweepY, z: this.spawn.z }, true);
     this.syncMeshToPhysics();
   }
 
@@ -367,18 +382,21 @@ export class Vehicle {
    * Fixed-timestep physics update (always called with constant fixedDt = 1/60).
    */
   update(fixedDt, driveInput) {
-    // Save previous physics state for smooth frame-rate-independent visual interpolation
     this.prevPosition.copy(this.position);
     this.prevHeading = this.heading;
 
-    const { body, collider, controller, halfH } = this.controllerData;
+    const { body, collider, controller, sweepY } = this.controllerData;
     const prevSpeed = this.speed;
 
-    // Skip expensive Rapier sweep completely when car is empty and stopped
+    // Skip Rapier sweep completely when car is empty and parked
     if (!this.isOccupied && Math.abs(this.speed) < 0.01) {
       this.speed = 0;
+      this.actualSpeed = 0;
       this.isBraking = false;
       this.isReversing = false;
+      this.collisionState = 'none';
+      this.collisionCount = 0;
+      this.lastThrottle = 0;
       const bodyBlend = Math.min(1, fixedDt * 8.5);
       this.bodyPitch *= 1 - bodyBlend;
       this.bodyRoll *= 1 - bodyBlend;
@@ -393,11 +411,12 @@ export class Vehicle {
     const handbrake = this.isOccupied ? driveInput.handbrake : false;
     const explicitRev = this.isOccupied ? driveInput.explicitReverse : false;
     const steerInput = this.isOccupied ? driveInput.steer : 0;
+    this.lastThrottle = handbrake ? -2 : explicitRev ? -1 : throttle > 0 ? 1 : brakeOrRev > 0 ? -1 : 0;
 
     this.isBraking = false;
     this.isReversing = false;
 
-    // Crisp priority: Handbrake > Reverse-only > Continuous GAS > Brake/Rev > Coast
+    // Continuous acceleration / braking / reverse priority
     if (!this.isOccupied) {
       const decel = VEHICLE_CONFIG.brakeDecel * 0.65 * fixedDt;
       if (Math.abs(this.speed) <= decel) this.speed = 0;
@@ -449,7 +468,6 @@ export class Vehicle {
     const targetSteer = -steerInput * VEHICLE_CONFIG.maxSteerAngle * speedFactor;
     this.steerAngle += (targetSteer - this.steerAngle) * (1 - Math.exp(-VEHICLE_CONFIG.steerSpeed * fixedDt));
 
-    // Bicycle kinematics heading update
     if (Math.abs(this.speed) > 0.12) {
       const angularVel = (this.speed / VEHICLE_CONFIG.wheelbase) * Math.tan(this.steerAngle);
       this.heading += angularVel * fixedDt;
@@ -459,48 +477,73 @@ export class Vehicle {
     const fwdZ = Math.cos(this.heading);
     const desiredX = fwdX * this.speed * fixedDt;
     const desiredZ = fwdZ * this.speed * fixedDt;
-    const desired = { x: desiredX, y: -2.0 * fixedDt, z: desiredZ };
 
-    // Rotate chassis collider BEFORE solving sweep so cuboid matches heading
-    const halfYaw = this.heading * 0.5;
-    body.setRotation({ x: 0, y: Math.sin(halfYaw), z: 0, w: Math.cos(halfYaw) }, true);
-
-    controller.computeColliderMovement(collider, desired);
+    // Pure horizontal sweep at elevated sphere height (y=1.25m, radius=0.96m)
+    // ZERO flat-seam snagging, ZERO cuboid corner lockups!
+    controller.computeColliderMovement(collider, { x: desiredX, y: 0, z: desiredZ });
     const corrected = controller.computedMovement();
+    const numCols = controller.numComputedCollisions();
+    this.collisionCount = numCols;
+    this.collisionState = 'none';
 
-    // Gently bleed off speed on solid impact (prevents harsh jitter)
-    const desiredHoriz = Math.hypot(desiredX, desiredZ);
-    const actualHoriz = Math.hypot(corrected.x, corrected.z);
-    if (desiredHoriz > 0.005 && actualHoriz < desiredHoriz * 0.72) {
-      const factor = actualHoriz / desiredHoriz;
-      this.speed *= Math.max(0, factor * 0.72);
+    // True actual displacement velocity (used by speedometer & impact detection)
+    const dispHoriz = Math.hypot(corrected.x, corrected.z);
+    const signedDispSpeed = (corrected.x * fwdX + corrected.z * fwdZ) / fixedDt;
+
+    if (numCols > 0 && Math.abs(this.speed) > 0.05) {
+      const col = controller.computedCollision(0);
+      const nx = col.normal1.x;
+      const nz = col.normal1.z;
+      const nLen = Math.hypot(nx, nz);
+
+      if (nLen > 0.01) {
+        const unx = nx / nLen;
+        const unz = nz / nLen;
+        // Dot of normalized travel direction with outward wall normal
+        const travelSign = this.speed >= 0 ? 1 : -1;
+        const cosImpact = -(fwdX * travelSign * unx + fwdZ * travelSign * unz);
+
+        if (cosImpact > 0.80) {
+          // Dead-on crash into a building, tree, or barrier: stop cleanly without sticking on reverse
+          this.collisionState = 'impact';
+          this.speed = Math.abs(signedDispSpeed) < Math.abs(this.speed) ? signedDispSpeed : this.speed * 0.25;
+        } else if (cosImpact > 0.05) {
+          // Glancing scrape: apply mild steady friction so the car SLIDES smoothly instead of stalling at 0!
+          this.collisionState = 'scrape';
+          const scrapeLoss = 3.2 * fixedDt;
+          if (Math.abs(this.speed) > scrapeLoss) {
+            this.speed -= Math.sign(this.speed) * scrapeLoss;
+          }
+        }
+      }
     }
 
+    this.actualSpeed = dispHoriz > 1e-5 ? Math.sign(signedDispSpeed || this.speed || 1) * (dispHoriz / fixedDt) : 0;
+
     const cur = body.translation();
-    const nextPos = {
-      x: cur.x + corrected.x,
-      y: Math.max(halfH + 0.01, cur.y + corrected.y),
-      z: cur.z + corrected.z,
-    };
-    // Single clean kinematic position write (no duplicate velocity kick)
-    body.setTranslation(nextPos, true);
+    const nextX = cur.x + corrected.x;
+    const nextZ = cur.z + corrected.z;
+    body.setTranslation({ x: nextX, y: sweepY, z: nextZ }, true);
 
-    this.position.set(nextPos.x, Math.max(0.02, nextPos.y - halfH), nextPos.z);
+    // Smooth visual road <-> sidewalk elevation ramp
+    const targetGroundY = this._sampleGroundY(nextX, nextZ);
+    this.groundY += (targetGroundY - this.groundY) * (1 - Math.exp(-14 * fixedDt));
+    this.position.set(nextX, this.groundY, nextZ);
 
-    // Wheel spin accumulation
-    this.wheelSpin += (this.speed * fixedDt) / VEHICLE_CONFIG.wheelRadius;
+    // Spin wheels proportionally to REAL displacement velocity
+    this.wheelSpin += (this.actualSpeed * fixedDt) / VEHICLE_CONFIG.wheelRadius;
 
-    // Smooth chassis pitch (squat/dive) & roll (corner lean)
+    // Subtle chassis pitch & roll
     const accelApprox = THREE.MathUtils.clamp((this.speed - prevSpeed) / fixedDt, -16, 16);
-    const targetPitch = -accelApprox * 0.0028;
-    const targetRoll = -steerInput * Math.min(Math.abs(this.speed) / 14, 1) * 0.044 * Math.sign(this.speed || 1);
+    const targetPitch = -accelApprox * 0.0026;
+    const targetRoll = -steerInput * Math.min(Math.abs(this.actualSpeed) / 14, 1) * 0.042 * Math.sign(this.actualSpeed || 1);
     const bodyBlend = 1 - Math.exp(-8.5 * fixedDt);
     this.bodyPitch += (targetPitch - this.bodyPitch) * bodyBlend;
     this.bodyRoll += (targetRoll - this.bodyRoll) * bodyBlend;
 
     // Brake & reverse lights
     this.brakeLightMat.emissiveIntensity = this.isBraking ? 2.4 : 0.3;
-    this.reverseLightMat.emissiveIntensity = this.speed < -0.25 ? 2.0 : 0.0;
+    this.reverseLightMat.emissiveIntensity = this.actualSpeed < -0.25 ? 2.0 : 0.0;
   }
 
   /**

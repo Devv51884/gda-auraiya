@@ -50,12 +50,18 @@ export class UIManager {
             Playable 3D open-world prototype centered on Subhash Chowk &amp; the NH-19 corridor.
           </p>
           <div class="menu-actions">
-            <button id="btn-play" type="button" class="btn btn-primary">PLAY</button>
-            <button id="btn-open-settings" type="button" class="btn btn-secondary">SETTINGS</button>
-            <button id="btn-open-controls" type="button" class="btn btn-secondary">CONTROLS</button>
+            <button id="btn-play" type="button" class="btn btn-primary">
+              <i class="fa-solid fa-play" aria-hidden="true"></i> PLAY
+            </button>
+            <button id="btn-open-settings" type="button" class="btn btn-secondary">
+              <i class="fa-solid fa-gear" aria-hidden="true"></i> SETTINGS
+            </button>
+            <button id="btn-open-controls" type="button" class="btn btn-secondary">
+              <i class="fa-solid fa-sliders" aria-hidden="true"></i> CONTROLS
+            </button>
           </div>
           <div class="menu-meta">
-            <span>Milestone 2 &bull; Camera Fix + Vehicle System</span>
+            <span>Milestone 2 &bull; Driving Physics Fix + Font Awesome UI</span>
             <span>Map data planned: &copy; OpenStreetMap contributors</span>
           </div>
         </div>
@@ -66,26 +72,33 @@ export class UIManager {
         <div class="hud-top-left">
           <div class="minimap-frame">
             <canvas id="minimap-canvas" width="164" height="164"></canvas>
-            <div id="hud-coords" class="hud-coords">26.4660°N  79.5125°E</div>
+            <div class="hud-coords-row">
+              <i class="fa-solid fa-map" aria-hidden="true"></i>
+              <span id="hud-coords" class="hud-coords">26.4660°N  79.5125°E</span>
+            </div>
           </div>
         </div>
 
         <div class="hud-top-right">
           <div class="hud-status-row">
             <div id="hud-fps" class="hud-chip hud-fps">60 FPS</div>
-            <button id="btn-toggle-touch" type="button" class="hud-icon-btn" title="Toggle Touch Controls">
-              TOUCH
+            <button id="btn-toggle-touch" type="button" class="hud-icon-btn" title="Toggle Touch Controls" aria-label="Toggle Touch Controls">
+              <i class="fa-solid fa-sliders" aria-hidden="true"></i>
+              <span>TOUCH</span>
             </button>
-            <button id="btn-pause" type="button" class="hud-icon-btn" title="Pause (Esc)">
-              PAUSE
+            <button id="btn-pause" type="button" class="hud-icon-btn" title="Pause (Esc)" aria-label="Pause Game">
+              <i class="fa-solid fa-pause" aria-hidden="true"></i>
+              <span>PAUSE</span>
             </button>
           </div>
           <div id="hud-perf" class="hud-perf hidden" aria-label="Performance diagnostics"></div>
           <div class="hud-wallet-card">
+            <i class="fa-solid fa-wallet hud-wallet-icon" aria-hidden="true"></i>
             <span class="hud-wallet-label">WALLET</span>
             <span id="hud-wallet" class="hud-wallet-value">₹ ${INITIAL_PLAYER_STATE.wallet.toLocaleString('en-IN')}</span>
           </div>
           <div class="hud-zone-card">
+            <i id="hud-mode-icon" class="fa-solid fa-user hud-mode-icon" aria-hidden="true"></i>
             <span id="hud-zone" class="hud-zone-name">${INITIAL_PLAYER_STATE.zone}</span>
             <span id="hud-state" class="hud-state-tag">IDLE</span>
           </div>
@@ -93,18 +106,23 @@ export class UIManager {
 
         <!-- VEHICLE SPEEDOMETER (shown only while driving) -->
         <div id="hud-speedo" class="hud-speedo hidden" aria-label="Vehicle speedometer">
+          <div class="speedo-header">
+            <i class="fa-solid fa-gauge-high speedo-icon" aria-hidden="true"></i>
+            <span id="speedo-car" class="speedo-car">UP 79 GT</span>
+          </div>
           <div class="speedo-main">
             <span id="speedo-value" class="speedo-value">0</span>
             <span class="speedo-unit">KM/H</span>
           </div>
           <div class="speedo-meta">
             <span id="speedo-gear" class="speedo-gear">P</span>
-            <span id="speedo-car" class="speedo-car">UP 79 GT</span>
+            <span class="speedo-status" id="speedo-status">READY</span>
           </div>
         </div>
 
         <div id="interact-prompt" class="interact-prompt hidden">
           <span class="keycap">E</span>
+          <i class="fa-solid fa-car interact-icon" aria-hidden="true"></i>
           <span id="interact-label">Interact</span>
         </div>
 
@@ -123,12 +141,18 @@ export class UIManager {
       <!-- PAUSE MENU -->
       <section id="screen-pause" class="screen screen-overlay hidden">
         <div class="modal-card">
-          <h2 class="modal-title">PAUSED</h2>
+          <h2 class="modal-title"><i class="fa-solid fa-pause" aria-hidden="true"></i> PAUSED</h2>
           <p class="modal-sub">Subhash Chowk &bull; Auraiya Starter Sector</p>
           <div class="modal-actions">
-            <button id="btn-resume" type="button" class="btn btn-primary">RESUME</button>
-            <button id="btn-pause-settings" type="button" class="btn btn-secondary">SETTINGS</button>
-            <button id="btn-respawn" type="button" class="btn btn-secondary">RESPAWN AT CHOWK</button>
+            <button id="btn-resume" type="button" class="btn btn-primary">
+              <i class="fa-solid fa-play" aria-hidden="true"></i> RESUME
+            </button>
+            <button id="btn-pause-settings" type="button" class="btn btn-secondary">
+              <i class="fa-solid fa-gear" aria-hidden="true"></i> SETTINGS
+            </button>
+            <button id="btn-respawn" type="button" class="btn btn-secondary">
+              <i class="fa-solid fa-rotate-left" aria-hidden="true"></i> RESPAWN AT CHOWK
+            </button>
             <button id="btn-main-menu" type="button" class="btn btn-ghost">MAIN MENU</button>
           </div>
         </div>
@@ -247,10 +271,12 @@ export class UIManager {
     this.fpsEl = this.root.querySelector('#hud-fps');
     this.perfEl = this.root.querySelector('#hud-perf');
     this.zoneEl = this.root.querySelector('#hud-zone');
+    this.modeIconEl = this.root.querySelector('#hud-mode-icon');
     this.stateEl = this.root.querySelector('#hud-state');
     this.speedoEl = this.root.querySelector('#hud-speedo');
     this.speedoValEl = this.root.querySelector('#speedo-value');
     this.speedoGearEl = this.root.querySelector('#speedo-gear');
+    this.speedoStatusEl = this.root.querySelector('#speedo-status');
     this.speedoCarEl = this.root.querySelector('#speedo-car');
     this.interactPrompt = this.root.querySelector('#interact-prompt');
     this.interactLabel = this.root.querySelector('#interact-label');
@@ -456,11 +482,24 @@ export class UIManager {
         this.fpsEl.textContent = fpsText;
       }
       if (renderStats && !this.perfEl.classList.contains('hidden')) {
-        this.perfEl.textContent =
+        let text =
           `${presetLabel}  DPR ${renderStats.pixelRatio}  ${frameMs.toFixed(1)}ms\n` +
           `Phys ${physicsMs.toFixed(2)}ms (${subSteps})  Rnd ${renderMs.toFixed(2)}ms\n` +
           `Draws ${renderStats.calls}  Tris ${(renderStats.triangles / 1000).toFixed(1)}k`;
+        if (isDriving && vehicle) {
+          text +=
+            `\nSpd ${vehicle.getSpeedKmh()}  Thr ${vehicle.lastThrottle}  G:${vehicle.getGearLabel()}\n` +
+            `Col ${vehicle.collisionState} (${vehicle.collisionCount})  ${vehicle.position.x.toFixed(1)},${vehicle.position.z.toFixed(1)}`;
+        }
+        this.perfEl.textContent = text;
       }
+    }
+
+    if (this._lastDrivingIcon !== isDriving) {
+      this._lastDrivingIcon = isDriving;
+      this.modeIconEl.className = isDriving
+        ? 'fa-solid fa-car hud-mode-icon'
+        : 'fa-solid fa-user hud-mode-icon';
     }
 
     if (this._lastZone !== zoneName) {
@@ -484,6 +523,22 @@ export class UIManager {
       if (this._lastGear !== gear) {
         this._lastGear = gear;
         this.speedoGearEl.textContent = gear;
+        this.speedoGearEl.dataset.gear = gear;
+      }
+      const colLabel = vehicle.isBraking
+        ? 'BRAKE'
+        : vehicle.collisionState === 'impact'
+          ? 'IMPACT'
+          : vehicle.collisionState === 'scrape'
+            ? 'SLIDE'
+            : vehicle.lastThrottle > 0
+              ? 'ACCEL'
+              : gear === 'R'
+                ? 'REV'
+                : 'READY';
+      if (this._lastSpdStatus !== colLabel) {
+        this._lastSpdStatus = colLabel;
+        this.speedoStatusEl.textContent = colLabel;
       }
     }
 

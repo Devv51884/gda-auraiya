@@ -95,29 +95,27 @@ export class PhysicsWorld {
   }
 
   /**
-   * Create a kinematic vehicle chassis cuboid body + controller for smooth collision sliding.
+   * Create a kinematic vehicle body + smooth elevated ball sweep collider.
+   * Elevating the sphere (center y=1.25, radius=0.96 -> bottom 0.29m) clears
+   * 0.16m sidewalk slabs cleanly so Rapier NEVER snags on flat floor seams,
+   * and avoids cuboid corner penetration when steering near walls.
    */
-  createVehicleController({ x, y, z, w, h, d, heading = 0, stepHeight = 0.24 }) {
-    const centerY = y + h * 0.5;
-    const halfYaw = heading * 0.5;
+  createVehicleController({ x, z, radius = 0.96, sweepY = 1.25 }) {
     const bodyDesc = this.RAPIER.RigidBodyDesc.kinematicPositionBased()
-      .setTranslation(x, centerY, z)
-      .setRotation({ x: 0, y: Math.sin(halfYaw), z: 0, w: Math.cos(halfYaw) });
+      .setTranslation(x, sweepY, z);
     const body = this.world.createRigidBody(bodyDesc);
-    const colliderDesc = this.RAPIER.ColliderDesc.cuboid(w * 0.5, h * 0.5, d * 0.5)
-      .setFriction(0.2)
+    const colliderDesc = this.RAPIER.ColliderDesc.ball(radius)
+      .setFriction(0.0)
       .setRestitution(0.0);
     const collider = this.world.createCollider(colliderDesc, body);
 
-    const controller = this.world.createCharacterController(0.04);
+    const controller = this.world.createCharacterController(0.03);
     controller.setUp({ x: 0, y: 1, z: 0 });
-    controller.setMaxSlopeClimbAngle((35 * Math.PI) / 180);
-    controller.setMinSlopeSlideAngle((45 * Math.PI) / 180);
-    controller.enableAutostep(stepHeight, 0.3, false);
-    controller.enableSnapToGround(0.32);
+    controller.disableAutostep();
+    controller.disableSnapToGround();
     controller.setApplyImpulsesToDynamicBodies(false);
 
-    return { body, collider, controller, halfH: h * 0.5 };
+    return { body, collider, controller, radius, sweepY };
   }
 
   /**

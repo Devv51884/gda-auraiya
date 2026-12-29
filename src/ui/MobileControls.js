@@ -1,7 +1,9 @@
 /**
- * Responsive multi-touch controls overlay for Android / POCO X6 5G landscape.
- * Automatically switches between Walking (Joystick, RUN, JUMP, USE)
- * and Driving (LEFT/RIGHT steer, GAS, BRAKE, REV, EXIT) modes.
+ * Responsive multi-touch controls overlay for Android / POCO X6 5G landscape
+ * upgraded with official Font Awesome Free icons and robust pointer tracking.
+ *
+ * Walking: Joystick, RUN, JUMP, USE
+ * Driving: LEFT/RIGHT steer, GAS, BRAKE, REV, EXIT
  */
 export class MobileControls {
   constructor(container, input) {
@@ -31,13 +33,16 @@ export class MobileControls {
 
         <div class="touch-actions">
           <button id="btn-touch-run" type="button" class="touch-btn touch-btn-sm" aria-label="Toggle Run">
-            RUN
+            <i class="fa-solid fa-person-running" aria-hidden="true"></i>
+            <span class="touch-btn-label">RUN</span>
           </button>
           <button id="btn-touch-interact" type="button" class="touch-btn touch-btn-sm touch-btn-accent" aria-label="Use or Enter Vehicle">
-            USE
+            <i id="touch-interact-icon" class="fa-solid fa-car" aria-hidden="true"></i>
+            <span class="touch-btn-label">USE</span>
           </button>
           <button id="btn-touch-jump" type="button" class="touch-btn touch-btn-lg" aria-label="Jump">
-            JUMP
+            <i class="fa-solid fa-person-arrow-up-from-line" aria-hidden="true"></i>
+            <span class="touch-btn-label">JUMP</span>
           </button>
         </div>
       </div>
@@ -46,26 +51,30 @@ export class MobileControls {
       <div id="touch-drive-group" class="touch-mode-group hidden">
         <div class="touch-steer-pad" aria-label="Steering controls">
           <button id="btn-touch-left" type="button" class="touch-btn touch-steer-btn" aria-label="Steer Left">
-            &#9664;
+            <i class="fa-solid fa-arrow-left" aria-hidden="true"></i>
           </button>
           <button id="btn-touch-right" type="button" class="touch-btn touch-steer-btn" aria-label="Steer Right">
-            &#9654;
+            <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
           </button>
         </div>
 
         <div class="touch-drive-actions">
           <button id="btn-touch-exit" type="button" class="touch-btn touch-btn-exit touch-btn-accent" aria-label="Exit Vehicle">
-            EXIT
+            <i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i>
+            <span>EXIT</span>
           </button>
           <div class="touch-pedals">
             <button id="btn-touch-rev" type="button" class="touch-btn touch-pedal touch-pedal-rev" aria-label="Reverse">
-              REV
+              <i class="fa-solid fa-backward" aria-hidden="true"></i>
+              <span class="touch-btn-label">REV</span>
             </button>
             <button id="btn-touch-brake" type="button" class="touch-btn touch-pedal touch-pedal-brake" aria-label="Brake">
-              BRK
+              <i class="fa-solid fa-hand" aria-hidden="true"></i>
+              <span class="touch-btn-label">BRAKE</span>
             </button>
             <button id="btn-touch-gas" type="button" class="touch-btn touch-pedal touch-pedal-gas" aria-label="Accelerate">
-              GAS
+              <i class="fa-solid fa-gas-pump" aria-hidden="true"></i>
+              <span class="touch-btn-label">GAS</span>
             </button>
           </div>
         </div>
@@ -116,37 +125,37 @@ export class MobileControls {
 
   _bindHoldButton(btn, controlKey) {
     const activePointers = new Set();
-    const release = (pointerId) => {
-      if (pointerId === undefined || activePointers.delete(pointerId)) {
-        if (pointerId === undefined) activePointers.clear();
-        if (activePointers.size === 0) {
-          btn.classList.remove('is-active');
-          this.input.setDriveTouchControl(controlKey, false);
-        }
-      }
+
+    const syncState = () => {
+      const pressed = activePointers.size > 0;
+      btn.classList.toggle('is-active', pressed);
+      this.input.setDriveTouchControl(controlKey, pressed);
     };
+
     const down = (e) => {
       e.preventDefault();
       e.stopPropagation();
       activePointers.add(e.pointerId);
-      try {
-        btn.setPointerCapture?.(e.pointerId);
-      } catch {
-        // Non-fatal if browser refuses capture
-      }
-      btn.classList.add('is-active');
-      this.input.setDriveTouchControl(controlKey, true);
+      syncState();
     };
-    const up = (e) => release(e.pointerId);
 
+    const up = (e) => {
+      if (activePointers.delete(e.pointerId)) {
+        syncState();
+      }
+    };
+
+    // Intentionally avoid setPointerCapture / lostpointercapture drop bugs on multi-touch Android Chrome
     btn.addEventListener('pointerdown', down, { passive: false });
     btn.addEventListener('pointerup', up);
     btn.addEventListener('pointercancel', up);
-    btn.addEventListener('lostpointercapture', up);
     btn.addEventListener('contextmenu', (e) => e.preventDefault());
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', up);
-    window.addEventListener('blur', () => release(undefined));
+    window.addEventListener('blur', () => {
+      activePointers.clear();
+      syncState();
+    });
   }
 
   bind() {
@@ -155,18 +164,22 @@ export class MobileControls {
       e.preventDefault();
       e.stopPropagation();
       this.joyPointerId = e.pointerId;
-      this.joyBase.setPointerCapture?.(e.pointerId);
+      try {
+        this.joyBase.setPointerCapture?.(e.pointerId);
+      } catch {
+        // Safe fallback
+      }
       const rect = this.joyBase.getBoundingClientRect();
       this.joyOrigin.x = rect.left + rect.width * 0.5;
       this.joyOrigin.y = rect.top + rect.height * 0.5;
       this.updateJoystick(e.clientX, e.clientY);
-    });
+    }, { passive: false });
 
     this.joyBase.addEventListener('pointermove', (e) => {
       if (e.pointerId !== this.joyPointerId) return;
       e.preventDefault();
       this.updateJoystick(e.clientX, e.clientY);
-    });
+    }, { passive: false });
 
     const endJoy = (e) => {
       if (e.pointerId !== this.joyPointerId) return;
@@ -174,16 +187,16 @@ export class MobileControls {
     };
     this.joyBase.addEventListener('pointerup', endJoy);
     this.joyBase.addEventListener('pointercancel', endJoy);
+    window.addEventListener('pointerup', endJoy);
 
-    // Camera swipe area on right/upper viewport
+    // Camera swipe area on upper/right viewport
     this.lookZone.addEventListener('pointerdown', (e) => {
       if (this.lookPointerId !== null) return;
       e.preventDefault();
       this.lookPointerId = e.pointerId;
-      this.lookZone.setPointerCapture?.(e.pointerId);
       this.lookLast.x = e.clientX;
       this.lookLast.y = e.clientY;
-    });
+    }, { passive: false });
 
     this.lookZone.addEventListener('pointermove', (e) => {
       if (e.pointerId !== this.lookPointerId) return;
@@ -193,7 +206,7 @@ export class MobileControls {
       this.lookLast.x = e.clientX;
       this.lookLast.y = e.clientY;
       this.input.addTouchLook(dx, dy);
-    });
+    }, { passive: false });
 
     const endLook = (e) => {
       if (e.pointerId !== this.lookPointerId) return;
@@ -201,28 +214,29 @@ export class MobileControls {
     };
     this.lookZone.addEventListener('pointerup', endLook);
     this.lookZone.addEventListener('pointercancel', endLook);
+    window.addEventListener('pointerup', endLook);
 
     // Walking buttons
     this.btnJump.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       e.stopPropagation();
       this.input.triggerJump();
-    });
+    }, { passive: false });
 
     this.btnInteract.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       e.stopPropagation();
       this.input.triggerInteract();
-    });
+    }, { passive: false });
 
     this.btnRun.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       e.stopPropagation();
       const active = this.input.toggleTouchRun();
       this.btnRun.classList.toggle('is-active', active);
-    });
+    }, { passive: false });
 
-    // Driving buttons (multi-touch safe for simultaneous Steer + Gas/Brake/Reverse)
+    // Multi-touch safe driving controls
     this._bindHoldButton(this.el.querySelector('#btn-touch-left'), 'left');
     this._bindHoldButton(this.el.querySelector('#btn-touch-right'), 'right');
     this._bindHoldButton(this.el.querySelector('#btn-touch-gas'), 'gas');
@@ -233,7 +247,7 @@ export class MobileControls {
       e.preventDefault();
       e.stopPropagation();
       this.input.triggerInteract();
-    });
+    }, { passive: false });
   }
 
   updateJoystick(clientX, clientY) {

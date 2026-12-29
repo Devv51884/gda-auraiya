@@ -95,7 +95,7 @@ export class Game {
 
     this.ui.setLoadingProgress(0.92, 'Spawning player & UP 79 GT vehicle...');
     this.player = new Player(this.sceneManager.scene, this.physics);
-    this.vehicle = new Vehicle(this.sceneManager.scene, this.physics);
+    this.vehicle = new Vehicle(this.sceneManager.scene, this.physics, undefined, mapData.sidewalks || []);
     this.followCamera = new FollowCamera(this.sceneManager.camera, this.physics);
     this.followCamera.setBaseFov(this.settings.get('fov'));
     this.followCamera.snapToPlayer(this.player.position, this.player.facingYaw);
@@ -124,6 +124,9 @@ export class Game {
             heading: Number(this.vehicle.heading.toFixed(3)),
             speedKmh: this.vehicle.getSpeedKmh(),
             gear: this.vehicle.getGearLabel(),
+            throttle: this.vehicle.lastThrottle,
+            collision: this.vehicle.collisionState,
+            collisionCount: this.vehicle.collisionCount,
             occupied: this.vehicle.isOccupied,
           },
           camera: {
@@ -290,6 +293,9 @@ export class Game {
     d.vehicleHeading = this.vehicle.heading.toFixed(3);
     d.vehicleSpeed = String(this.vehicle.getSpeedKmh());
     d.vehicleGear = this.vehicle.getGearLabel();
+    d.vehicleCollision = this.vehicle.collisionState;
+    d.vehicleThrottle = String(this.vehicle.lastThrottle);
+    d.vehicleCols = String(this.vehicle.collisionCount);
     d.cameraYaw = this.followCamera.yaw.toFixed(3);
     d.cameraDist = this.followCamera.currentDistance.toFixed(2);
     d.colliders = String(this.physics.staticColliders.length);

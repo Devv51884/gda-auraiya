@@ -238,7 +238,8 @@ export class WorldBuilder {
       mesh.position.set(cx, 0.17, 0);
       mesh.receiveShadow = true;
       this.root.add(mesh);
-      this.physics.addStaticBox({ x: cx, y: 0.17, z: 0, w: len, h: 0.34, d: 1.35 });
+      // Taller invisible collider ensures elevated vehicle sweep cleanly hits medians
+      this.physics.addStaticBox({ x: cx, y: 0.55, z: 0, w: len, h: 1.1, d: 1.35 });
 
       for (let i = 0; i < 4; i++) {
         const capX = i < 2 ? seg.x1 + 1.2 + i * 1.4 : seg.x2 - 1.2 - (i - 2) * 1.4;
@@ -278,7 +279,8 @@ export class WorldBuilder {
     island.position.y = 0.24;
     island.receiveShadow = true;
     this.root.add(island);
-    this.physics.addStaticCylinder({ x: 0, y: 0.24, z: 0, radius: 7.4, height: 0.48 });
+    // Solid barrier collider matches inner island without pinching the NH-19 traffic lane
+    this.physics.addStaticCylinder({ x: 0, y: 1.0, z: 0, radius: 6.9, height: 2.0 });
 
     const lawn = new THREE.Mesh(
       new THREE.CylinderGeometry(6.3, 6.4, 0.56, 24),
@@ -335,6 +337,14 @@ export class WorldBuilder {
       { x: -94, z: 34, w: 58, d: 44 },
       { x: 94, z: 34, w: 58, d: 44 },
     ];
+
+    this.mapData.sidewalks = blocks.map((b) => ({
+      minX: b.x - b.w * 0.5,
+      maxX: b.x + b.w * 0.5,
+      minZ: b.z - b.d * 0.5,
+      maxZ: b.z + b.d * 0.5,
+      h,
+    }));
 
     for (const blk of blocks) {
       const mat = this.tex.getSidewalkMaterial(Math.round(blk.w / 6), Math.round(blk.d / 6));
