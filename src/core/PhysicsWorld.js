@@ -21,9 +21,13 @@ export class PhysicsWorld {
   }
 
   addGroundPlane(halfSize) {
-    const bodyDesc = this.RAPIER.RigidBodyDesc.fixed().setTranslation(0, -0.5, 0);
+    return this.addGroundRect({ cx: 0, cz: 0, halfW: halfSize, halfD: halfSize });
+  }
+
+  addGroundRect({ cx = 0, cz = 0, halfW, halfD }) {
+    const bodyDesc = this.RAPIER.RigidBodyDesc.fixed().setTranslation(cx, -0.5, cz);
     const body = this.world.createRigidBody(bodyDesc);
-    const colliderDesc = this.RAPIER.ColliderDesc.cuboid(halfSize, 0.5, halfSize)
+    const colliderDesc = this.RAPIER.ColliderDesc.cuboid(halfW, 0.5, halfD)
       .setFriction(0.9)
       .setRestitution(0.0);
     const collider = this.world.createCollider(colliderDesc, body);
@@ -62,6 +66,21 @@ export class PhysicsWorld {
     const collider = this.world.createCollider(colliderDesc, body);
     this.staticColliders.push(collider);
     return collider;
+  }
+
+  /**
+   * Remove a static collider and its owning rigid body (used when chunks unload).
+   */
+  removeStaticCollider(collider) {
+    if (!collider) return;
+    const idx = this.staticColliders.indexOf(collider);
+    if (idx !== -1) this.staticColliders.splice(idx, 1);
+    const body = collider.parent();
+    if (body) {
+      this.world.removeRigidBody(body);
+    } else {
+      this.world.removeCollider(collider, false);
+    }
   }
 
   /**

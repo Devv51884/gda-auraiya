@@ -226,6 +226,9 @@ export class SceneManager {
   }
 
   render() {
+    if (this.skyMesh) {
+      this.skyMesh.position.copy(this.camera.position);
+    }
     this.renderer.render(this.scene, this.camera);
   }
 

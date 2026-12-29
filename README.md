@@ -18,14 +18,21 @@ A playable 3D open-world prototype set in **Auraiya, Uttar Pradesh, India**, bui
 - **Dual Mobile Controls (POCO X6 5G Landscape Optimized):** Automatically switches between Walking (joystick, `RUN`, `JUMP`, `USE`) and Driving (multi-touch `◀`, `▶`, `GAS`, `BRK`, `REV`, `EXIT`) with non-overlapping speedometer HUD (`KM/H`, gear `P/R/D`).
 - **Updated Minimap:** Shows live parked/driven vehicle icon and smoothly zooms out while driving.
 
+## Milestone 3 Features (Implemented)
+
+- **Real OpenStreetMap Auraiya Data (`src/world/osm/auraiyaOsmData.json`):** Compact **25.9 kB** offline-bundled snapshot fetched from OpenStreetMap (Overpass API `0.7.62.4` + Nominatim, `2026-12-29T19:44:50Z`), containing **74 real highway polylines** (`NH-19` trunk, `SH-21` primary, tertiary, residential), **3 real OSM building footprints**, **3 verified healthcare amenities** (`District Hospital`, `District Hospital Blood Bank - Auriya`, `Arya physiotherapy clinic`), and simplified **regional NH-19 + Yamuna River** corridors.
+- **Chunk-Based World Streaming & LOD (`src/world/ChunkManager.js`):** 180m × 180m chunk grid (`106` indexed chunks) across `2.4 km × 1.92 km` centered on Auraiya. On `LOW` preset (default on Android/POCO X6 5G), at most `3×3 = 9` chunks stay loaded; on `MEDIUM`/`HIGH`, `5×5` chunks load with an outer LOD-low shell ring. Rapier static colliders activate dynamically only inside the immediate `3×3` ring and unload cleanly beyond it.
+- **Open Subhash Chowk Gateways:** Replaced the old tight `±160m` walls with 4 open regional link gateways connecting directly onto the real OSM Auraiya street network.
+- **Small-Town UP Environment:** Extruded real OSM building footprints, white/teal healthcare landmarks, plus clearly tagged procedural placeholder houses, commercial shop rows, 2 highway petrol stations (`NH-19` & `SH-21`), bus stops, public parking bays, median dividers, streetlights, direction road signs, and neem/peepal trees — batched with `InstancedMesh` and shared materials.
+- **Upgraded Minimap & Map Modal:** Minimap renders real OSM roads, footprints, amenities (`H`), petrol stations (`F`), bus stops (`B`), parking (`P`), zoom scale pill, and interactive **`+`/`-` zoom controls** (`58m` to `1.2km`). The new **MAP** modal uses Font Awesome Free icons (zero emojis) and shows a live SVG regional overview (`NH-19`, `Yamuna`, `Auraiya`, `Dibiyapur`, `Phaphund`, `Muradganj`, `Sarai Ajitmal`), `OSM` vs `HUB/PH` badges, verified coordinates/distances, Mission Preview (`Milestone 7`), and fast-travel `GO` buttons for playable city zones.
+
 ## Roadmap
 
-- **Milestone 3:** Motorcycles, additional cars & vehicle switching
-- **Milestone 4:** Real OpenStreetMap road/building ingestion & chunk streaming (Auraiya, Dibiyapur, Phaphund, Babarpur Ajitmal, Muradganj, NH-19, Yamuna surroundings)
+- **Milestone 4:** Expand real OSM chunk coverage along SH-21 & NH-19 to Dibiyapur, Phaphund, Babarpur Ajitmal, Muradganj & Yamuna riverbanks
 - **Milestone 5:** Detailed Indian architecture, markets, day/night cycle, rain & weather
-- **Milestone 6:** NPC pedestrians & AI traffic
+- **Milestone 6:** NPC pedestrians, AI traffic, motorcycles & vehicle switching
 - **Milestone 7:** Delivery, racing & parking missions + rewards
-- **Milestone 8:** Mobile/PC performance optimization & code-splitting
+- **Milestone 8:** Mobile/PC performance optimization & WASM code-splitting
 - **Milestone 9:** Full save/load & offline PWA service worker
 
 ## Local Development
@@ -44,4 +51,5 @@ npm run preview
 
 ## Attribution
 
-Geographical origin anchored at Auraiya, Uttar Pradesh, India (`26.4660°N, 79.5125°E`). Planned live map ingestion uses data from **© OpenStreetMap contributors**.
+Map road geometry, building footprints (where available), District Hospital, Arya Physiotherapy Clinic, NH-19, SH-21, Yamuna River, and town anchor coordinates: **Data © OpenStreetMap contributors (ODbL 1.0)**. Phaphund town center pin cross-referenced with Census/MapsOfIndia (`26.59875°N, 79.45375°E`). The central Subhash Chowk starter hub and extra residential/shop/fuel/bus-stop structures are stylized gameplay placeholders where OSM lacks detailed footprints.
+

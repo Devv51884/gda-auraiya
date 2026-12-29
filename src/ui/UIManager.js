@@ -61,8 +61,8 @@ export class UIManager {
             </button>
           </div>
           <div class="menu-meta">
-            <span>Milestone 2 &bull; Driving Physics Fix + Font Awesome UI</span>
-            <span>Map data planned: &copy; OpenStreetMap contributors</span>
+            <span>Milestone 3 &bull; Real OpenStreetMap Auraiya City Expansion</span>
+            <span>Data &copy; OpenStreetMap contributors (ODbL 1.0)</span>
           </div>
         </div>
       </section>
@@ -72,8 +72,20 @@ export class UIManager {
         <div class="hud-top-left">
           <div class="minimap-frame">
             <canvas id="minimap-canvas" width="164" height="164"></canvas>
+            <div class="minimap-toolbar">
+              <button id="btn-map-zoom-out" type="button" class="mini-btn" title="Zoom Out Minimap" aria-label="Zoom Out Minimap">
+                <i class="fa-solid fa-magnifying-glass-minus" aria-hidden="true"></i>
+              </button>
+              <button id="btn-map-zoom-in" type="button" class="mini-btn" title="Zoom In Minimap" aria-label="Zoom In Minimap">
+                <i class="fa-solid fa-magnifying-glass-plus" aria-hidden="true"></i>
+              </button>
+              <button id="btn-open-locations" type="button" class="mini-btn mini-btn-wide" title="Auraiya Map & Locations" aria-label="Open Auraiya Map and Locations">
+                <i class="fa-solid fa-map-location-dot" aria-hidden="true"></i>
+                <span>MAP</span>
+              </button>
+            </div>
             <div class="hud-coords-row">
-              <i class="fa-solid fa-map" aria-hidden="true"></i>
+              <i class="fa-solid fa-location-dot" aria-hidden="true"></i>
               <span id="hud-coords" class="hud-coords">26.4660°N  79.5125°E</span>
             </div>
           </div>
@@ -253,6 +265,53 @@ export class UIManager {
           </div>
         </div>
       </section>
+
+      <!-- AURAIYA MAP & LOCATIONS MODAL -->
+      <section id="screen-locations" class="screen screen-overlay hidden">
+        <div class="modal-card modal-wide modal-scroll">
+          <div class="modal-header">
+            <h2 class="modal-title"><i class="fa-solid fa-map-location-dot" aria-hidden="true"></i> AURAIYA CITY MAP</h2>
+            <button id="btn-close-locations" type="button" class="btn-close" aria-label="Close map">&times;</button>
+          </div>
+
+          <div class="loc-grid">
+            <div class="loc-map-col">
+              <div id="regional-map-svg-wrap" class="regional-map-wrap"></div>
+              <div class="map-legend">
+                <span><i class="fa-solid fa-road legend-nh" aria-hidden="true"></i> NH-19</span>
+                <span><i class="fa-solid fa-road legend-sh" aria-hidden="true"></i> SH-21</span>
+                <span><i class="fa-solid fa-water legend-river" aria-hidden="true"></i> Yamuna</span>
+                <span><i class="fa-solid fa-building legend-hosp" aria-hidden="true"></i> Hospital</span>
+                <span><i class="fa-solid fa-gas-pump legend-fuel" aria-hidden="true"></i> Fuel</span>
+                <span><i class="fa-solid fa-bus legend-bus" aria-hidden="true"></i> Bus</span>
+                <span><i class="fa-solid fa-square-parking legend-park" aria-hidden="true"></i> Parking</span>
+              </div>
+              <div class="osm-attr-box">
+                <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
+                <span>Road geometry, District Hospital, Arya Clinic, Yamuna river &amp; town pins: <strong>Data &copy; OpenStreetMap contributors (ODbL 1.0)</strong>. Subhash Chowk central block &amp; extra UP shops/stations are clearly marked gameplay placeholders.</span>
+              </div>
+              <div class="mission-preview-box">
+                <div class="mission-preview-head">
+                  <i class="fa-solid fa-flag-checkered" aria-hidden="true"></i> MISSIONS (MILESTONE 7)
+                </div>
+                <div class="mission-preview-item">Subhash Chowk &rarr; District Hospital Delivery &bull; <span>Planned</span></div>
+                <div class="mission-preview-item">NH-19 Corridor Checkpoint Run &bull; <span>Planned</span></div>
+              </div>
+            </div>
+
+            <div class="loc-list-col">
+              <h3 class="ctrl-heading"><i class="fa-solid fa-location-dot" aria-hidden="true"></i> PLAYABLE CITY ZONES</h3>
+              <div id="loc-list-playable" class="loc-list"></div>
+              <h3 class="ctrl-heading loc-sub-head"><i class="fa-solid fa-compass" aria-hidden="true"></i> REGIONAL ANCHORS</h3>
+              <div id="loc-list-regional" class="loc-list"></div>
+            </div>
+          </div>
+
+          <div class="modal-footer">
+            <button id="btn-done-locations" type="button" class="btn btn-primary">CLOSE</button>
+          </div>
+        </div>
+      </section>
     `;
   }
 
@@ -265,6 +324,10 @@ export class UIManager {
     this.pauseEl = this.root.querySelector('#screen-pause');
     this.settingsEl = this.root.querySelector('#screen-settings');
     this.controlsEl = this.root.querySelector('#screen-controls');
+    this.locationsEl = this.root.querySelector('#screen-locations');
+    this.regionalMapWrap = this.root.querySelector('#regional-map-svg-wrap');
+    this.playableListEl = this.root.querySelector('#loc-list-playable');
+    this.regionalListEl = this.root.querySelector('#loc-list-regional');
 
     this.minimapCanvas = this.root.querySelector('#minimap-canvas');
     this.coordsEl = this.root.querySelector('#hud-coords');
@@ -291,6 +354,9 @@ export class UIManager {
     this.invertCheck = this.root.querySelector('#opt-inverty');
     this.fpsCheck = this.root.querySelector('#opt-fps');
     this.perfCheck = this.root.querySelector('#opt-perfstats');
+    this._lastFocusPos = { x: 0, z: 0 };
+    this._osmData = null;
+    this._cityPois = [];
   }
 
   bindEvents() {
@@ -307,6 +373,19 @@ export class UIManager {
     this.root.querySelector('#btn-done-settings').addEventListener('click', () => this.closeModal());
     this.root.querySelector('#btn-close-controls').addEventListener('click', () => this.closeModal());
     this.root.querySelector('#btn-done-controls').addEventListener('click', () => this.closeModal());
+    this.root.querySelector('#btn-close-locations').addEventListener('click', () => this.closeModal());
+    this.root.querySelector('#btn-done-locations').addEventListener('click', () => this.closeModal());
+
+    this.root.querySelector('#btn-map-zoom-in').addEventListener('click', () => {
+      if (this.minimap) this.minimap.zoomIn();
+    });
+    this.root.querySelector('#btn-map-zoom-out').addEventListener('click', () => {
+      if (this.minimap) this.minimap.zoomOut();
+    });
+    this.root.querySelector('#btn-open-locations').addEventListener('click', () => {
+      this._renderLocationsModal(this._lastFocusPos);
+      this.openModal('locations');
+    });
 
     this.touchToggleBtn.addEventListener('click', () => {
       const currentlyOn = this.settings.shouldShowTouchControls();
@@ -352,8 +431,149 @@ export class UIManager {
     this.settings.subscribe(() => this.syncSettingsUI());
   }
 
-  initMinimap(mapData) {
-    this.minimap = new Minimap(this.minimapCanvas, mapData);
+  initMinimap(mapData, cityExpansion = null) {
+    this.minimap = new Minimap(this.minimapCanvas, mapData, cityExpansion);
+  }
+
+  setCityData(osmData, cityPois = []) {
+    this._osmData = osmData;
+    this._cityPois = cityPois;
+  }
+
+  _bearingLabel(dx, dz) {
+    const deg = (Math.atan2(dx, -dz) * 180) / Math.PI;
+    const norm = (deg + 360) % 360;
+    const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+    return dirs[Math.round(norm / 45) % 8];
+  }
+
+  _formatDist(m) {
+    return m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`;
+  }
+
+  _renderLocationsModal(focusPos) {
+    if (!this._osmData) return;
+    const osm = this._osmData;
+
+    // 1. Render lightweight SVG Regional Overview directly from real OSM NH-19 + Yamuna polylines
+    const vw = 340;
+    const vh = 220;
+    // Regional bbox covering Sarai Ajitmal (W), Dibiyapur (NE), Yamuna (S)
+    const minX = -21000;
+    const maxX = 11000;
+    const minZ = -20500;
+    const maxZ = 8000;
+    const sx = (x) => (((x - minX) / (maxX - minX)) * (vw - 24) + 12).toFixed(1);
+    const sy = (z) => (((z - minZ) / (maxZ - minZ)) * (vh - 24) + 12).toFixed(1);
+
+    const makePaths = (lines, color, width) =>
+      lines
+        .map((pts) => {
+          const d = pts.map(([px, pz], i) => `${i === 0 ? 'M' : 'L'}${sx(px)},${sy(pz)}`).join(' ');
+          return `<path d="${d}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"/>`;
+        })
+        .join('');
+
+    const pins = osm.anchors
+      .filter((a) => ['subhash_chowk', 'dibiyapur', 'phaphund', 'muradganj', 'sarai_ajitmal', 'yamuna_river'].includes(a.id))
+      .map((a) => {
+        const px = sx(a.x);
+        const py = sy(a.z);
+        const col = a.id === 'subhash_chowk' ? '#f59e0b' : a.id === 'yamuna_river' ? '#38bdf8' : '#e2e8f0';
+        const short = a.id === 'subhash_chowk' ? 'Auraiya' : a.id === 'sarai_ajitmal' ? 'Ajitmal' : a.id === 'yamuna_river' ? 'Yamuna' : a.name;
+        return `<g><circle cx="${px}" cy="${py}" r="${a.id === 'subhash_chowk' ? 4.5 : 3}" fill="${col}" stroke="#0b0f14" stroke-width="1"/><text x="${Number(px) + 5}" y="${Number(py) + 3}" fill="${col}" font-size="9" font-weight="700">${short}</text></g>`;
+      })
+      .join('');
+
+    this.regionalMapWrap.innerHTML = `
+      <svg viewBox="0 0 ${vw} ${vh}" class="regional-svg" role="img" aria-label="Auraiya district OpenStreetMap overview">
+        <rect width="${vw}" height="${vh}" rx="8" fill="#101820"/>
+        ${makePaths(osm.regional.yamuna || [], '#0ea5e9', 2.4)}
+        ${makePaths(osm.regional.nh19 || [], '#f59e0b', 2.0)}
+        ${pins}
+        <text x="${vw - 10}" y="16" text-anchor="end" fill="#94a3b8" font-size="9" font-weight="700">N ▲</text>
+        <text x="10" y="${vh - 8}" fill="#64748b" font-size="8">Real OSM corridor • © OpenStreetMap contributors</text>
+      </svg>
+    `;
+
+    // 2. Playable City Locations (with safe offset fast-travel GO button facing the landmark!)
+    const playableItems = [
+      ...osm.anchors.filter((a) => a.playable).map((a) => {
+        const spawnX = a.id === 'district_hospital' ? a.x + 18 : a.id === 'arya_clinic' ? a.x + 18 : a.id === 'subhash_chowk' ? 14 : a.x;
+        const spawnZ = a.id === 'district_hospital' ? a.z + 16 : a.id === 'arya_clinic' ? a.z + 16 : a.id === 'subhash_chowk' ? 22 : a.z;
+        const yaw = a.id === 'subhash_chowk' ? Math.PI : Math.atan2(a.x - spawnX, a.z - spawnZ);
+        return {
+          name: a.name,
+          x: spawnX,
+          z: spawnZ,
+          yaw,
+          verified: a.verified,
+          note: a.sourceNote,
+          icon: a.category === 'hospital' || a.category === 'clinic' ? 'fa-building' : a.category === 'highway' ? 'fa-road' : 'fa-location-dot',
+        };
+      }),
+      ...this._cityPois
+        .filter((p) => p.type === 'fuel')
+        .map((p) => {
+          const sx = p.x + 14;
+          const sz = p.z + 12;
+          return {
+            name: p.name.replace(' (Placeholder)', ''),
+            x: sx,
+            z: sz,
+            yaw: Math.atan2(p.x - sx, p.z - sz),
+            verified: false,
+            note: 'UP-style placeholder petrol station near real corridor',
+            icon: 'fa-gas-pump',
+          };
+        }),
+    ];
+
+    this.playableListEl.innerHTML = '';
+    for (const item of playableItems) {
+      const dx = item.x - focusPos.x;
+      const dz = item.z - focusPos.z;
+      const row = document.createElement('div');
+      row.className = 'loc-row';
+      row.innerHTML = `
+        <div class="loc-row-main">
+          <i class="fa-solid ${item.icon} loc-icon" aria-hidden="true"></i>
+          <div>
+            <div class="loc-name">${item.name} <span class="loc-badge ${item.verified ? 'is-osm' : 'is-ph'}">${item.verified ? 'OSM' : 'HUB/PH'}</span></div>
+            <div class="loc-meta">${this._formatDist(Math.hypot(dx, dz))} ${this._bearingLabel(dx, dz)} &bull; ${item.note}</div>
+          </div>
+        </div>
+        <button type="button" class="loc-go-btn" aria-label="Go to ${item.name}">GO</button>
+      `;
+      row.querySelector('.loc-go-btn').addEventListener('click', () => {
+        if (this.callbacks.onTeleport) {
+          this.callbacks.onTeleport(item.x, item.z, item.name, item.yaw);
+        }
+      });
+      this.playableListEl.appendChild(row);
+    }
+
+    // 3. Regional Anchors (outside starter chunked playable box — real verified distances & coords!)
+    const regAnchors = osm.anchors.filter((a) => !a.playable);
+    this.regionalListEl.innerHTML = regAnchors
+      .map((a) => {
+        const dx = a.x - focusPos.x;
+        const dz = a.z - focusPos.z;
+        const icon = a.category === 'river' ? 'fa-water' : 'fa-compass';
+        return `
+          <div class="loc-row">
+            <div class="loc-row-main">
+              <i class="fa-solid ${icon} loc-icon loc-icon-muted" aria-hidden="true"></i>
+              <div>
+                <div class="loc-name">${a.name} <span class="loc-badge is-osm">VERIFIED</span></div>
+                <div class="loc-meta">${a.lat.toFixed(4)}°N ${a.lon.toFixed(4)}°E &bull; ${this._formatDist(Math.hypot(dx, dz))} ${this._bearingLabel(dx, dz)}</div>
+              </div>
+            </div>
+            <span class="loc-future">M4+</span>
+          </div>
+        `;
+      })
+      .join('');
   }
 
   setLoadingProgress(pct, statusText) {
@@ -378,12 +598,14 @@ export class UIManager {
     this.activeModal = name;
     this.settingsEl.classList.toggle('hidden', name !== 'settings');
     this.controlsEl.classList.toggle('hidden', name !== 'controls');
+    this.locationsEl.classList.toggle('hidden', name !== 'locations');
   }
 
   closeModal() {
     this.activeModal = null;
     this.settingsEl.classList.add('hidden');
     this.controlsEl.classList.add('hidden');
+    this.locationsEl.classList.add('hidden');
   }
 
   syncSettingsUI() {
@@ -458,6 +680,7 @@ export class UIManager {
     renderMs = 0,
     subSteps = 0,
     renderStats = null,
+    chunkStats = null,
     presetLabel = 'LOW',
     zoneName,
     interactable,
@@ -466,6 +689,7 @@ export class UIManager {
     updateMinimap = true,
     updateStats = true,
   }) {
+    this._lastFocusPos = focusPos;
     if (updateMinimap && this.minimap) {
       this.minimap.render(focusPos, focusYaw, cameraYaw, vehicle, isDriving);
     }
@@ -486,6 +710,9 @@ export class UIManager {
           `${presetLabel}  DPR ${renderStats.pixelRatio}  ${frameMs.toFixed(1)}ms\n` +
           `Phys ${physicsMs.toFixed(2)}ms (${subSteps})  Rnd ${renderMs.toFixed(2)}ms\n` +
           `Draws ${renderStats.calls}  Tris ${(renderStats.triangles / 1000).toFixed(1)}k`;
+        if (chunkStats) {
+          text += `\nChk ${chunkStats.loaded}/${chunkStats.totalIndexed}  LOD ${chunkStats.lodHigh}/${chunkStats.lodLow}  Col ${chunkStats.chunkColliders}`;
+        }
         if (isDriving && vehicle) {
           text +=
             `\nSpd ${vehicle.getSpeedKmh()}  Thr ${vehicle.lastThrottle}  G:${vehicle.getGearLabel()}\n` +

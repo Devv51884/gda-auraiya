@@ -156,14 +156,30 @@ export class WorldBuilder {
   }
 
   buildGround() {
-    const size = WORLD_BOUNDS.halfSize * 2 + 160;
-    const geo = new THREE.PlaneGeometry(size, size);
-    const mesh = new THREE.Mesh(geo, this.tex.getGroundMaterial());
+    const city = WORLD_BOUNDS.city;
+    const pad = 260;
+    const w = city.maxX - city.minX + pad * 2;
+    const d = city.maxZ - city.minZ + pad * 2;
+    const cx = (city.minX + city.maxX) * 0.5;
+    const cz = (city.minZ + city.maxZ) * 0.5;
+
+    const geo = new THREE.PlaneGeometry(w, d);
+    const groundMat = this.tex.getGroundMaterial();
+    if (groundMat.map) {
+      groundMat.map.repeat.set(Math.round(w / 18), Math.round(d / 18));
+    }
+    const mesh = new THREE.Mesh(geo, groundMat);
     mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set(cx, 0, cz);
     mesh.receiveShadow = true;
     this.root.add(mesh);
 
-    this.physics.addGroundPlane(WORLD_BOUNDS.halfSize + 40);
+    this.physics.addGroundRect({
+      cx,
+      cz,
+      halfW: w * 0.5,
+      halfD: d * 0.5,
+    });
   }
 
   _addRoadSegment({ x, z, w, d, orientation, hasMedian = false, label = null }) {
@@ -663,7 +679,7 @@ export class WorldBuilder {
         x: 9.2,
         z: 10.0,
         label: 'Subhash Chowk Guide',
-        message: 'Auraiya City Origin (26.4660°N, 79.5125°E). Real OpenStreetMap road streaming for Dibiyapur, Phaphund, Babarpur Ajitmal, Muradganj & Yamuna arrives in Milestone 4.',
+        message: 'Subhash Chowk Hub (Origin 26.4660°N, 79.5125°E). Drive N/S/E/W through the open gateways onto the real OpenStreetMap Auraiya city roads (District Hospital, Arya Clinic, SH-21 Dibiyapur Rd & NH-19 Corridor).',
         radius: 3.4,
         color: '#f59e0b',
       },
@@ -700,21 +716,59 @@ export class WorldBuilder {
   }
 
   buildPerimeterGuardrails() {
-    const b = WORLD_BOUNDS.halfSize;
-    const railMat = new THREE.MeshStandardMaterial({ color: '#94a3b8', roughness: 0.55, metalness: 0.5 });
-    const h = 1.4;
-    const t = 0.8;
-    const walls = [
-      { x: 0, z: -b, w: b * 2, d: t },
-      { x: 0, z: b, w: b * 2, d: t },
-      { x: -b, z: 0, w: t, d: b * 2 },
-      { x: b, z: 0, w: t, d: b * 2 },
+    // Open gateway signs at Subhash Chowk exits (no blocking walls inside the city!)
+    const steelMat = new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.48, metalness: 0.55 });
+    const gateways = [
+      { x: 0, z: -156, ry: 0, left: '← SH-21 DIBIYAPUR', right: 'PHAPHUND 16 KM →', title: 'AURAIYA NORTH LINK (OSM)' },
+      { x: 0, z: 156, ry: Math.PI, left: '← ARYA CLINIC', right: 'AURAIYA TOWN →', title: 'TOWN ROAD EXIT (OSM)' },
+      { x: 156, z: 0, ry: -Math.PI / 2, left: '← NARAINPUR', right: 'NH-19 KANPUR →', title: 'EAST SECTOR EXIT (OSM)' },
+      { x: -156, z: 0, ry: Math.PI / 2, left: '← HOSPITAL / NH-19', right: 'MURADGANJ 15 KM →', title: 'AURAIYA TOWN & NH-19 (OSM)' },
     ];
-    for (const w of walls) {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w.w, h, w.d), railMat);
-      m.position.set(w.x, h * 0.5, w.z);
+    for (const gw of gateways) {
+      const group = new THREE.Group();
+      group.position.set(gw.x, 0, gw.z);
+      group.rotation.y = gw.ry;
+      const span = 18.0;
+      const postH = 6.2;
+      const lp = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, postH, 7), steelMat);
+      lp.position.set(-span * 0.5, postH * 0.5, 0);
+      const rp = lp.clone();
+      rp.position.x = span * 0.5;
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(span + 0.5, 0.3, 0.3), steelMat);
+      beam.position.set(0, postH - 0.3, 0);
+      const board = new THREE.Mesh(
+        new THREE.BoxGeometry(10.8, 2.2, 0.18),
+        this.tex.getHighwayGantryMaterial(gw.left, gw.right, gw.title)
+      );
+      board.position.set(0, postH - 0.85, 0.2);
+      group.add(lp, rp, beam, board);
+      this.root.add(group);
+      const offX = gw.ry === 0 || Math.abs(gw.ry) === Math.PI ? span * 0.5 : 0;
+      const offZ = offX === 0 ? span * 0.5 : 0;
+      this.physics.addStaticCylinder({ x: gw.x - offX, y: postH * 0.5, z: gw.z - offZ, radius: 0.28, height: postH });
+      this.physics.addStaticCylinder({ x: gw.x + offX, y: postH * 0.5, z: gw.z + offZ, radius: 0.28, height: postH });
+    }
+
+    // Outer perimeter guardrails around the full expanded Auraiya OSM city bounds
+    const c = WORLD_BOUNDS.city;
+    const w = c.maxX - c.minX;
+    const d = c.maxZ - c.minZ;
+    const cx = (c.minX + c.maxX) * 0.5;
+    const cz = (c.minZ + c.maxZ) * 0.5;
+    const railMat = new THREE.MeshStandardMaterial({ color: '#64748b', roughness: 0.55, metalness: 0.45 });
+    const h = 1.6;
+    const t = 1.0;
+    const walls = [
+      { x: cx, z: c.minZ, w, d: t },
+      { x: cx, z: c.maxZ, w, d: t },
+      { x: c.minX, z: cz, w: t, d },
+      { x: c.maxX, z: cz, w: t, d },
+    ];
+    for (const wall of walls) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(wall.w, h, wall.d), railMat);
+      m.position.set(wall.x, h * 0.5, wall.z);
       this.root.add(m);
-      this.physics.addStaticBox({ x: w.x, y: 2.0, z: w.z, w: w.w, h: 4.0, d: w.d });
+      this.physics.addStaticBox({ x: wall.x, y: 2.0, z: wall.z, w: wall.w, h: 4.0, d: wall.d });
     }
   }
 

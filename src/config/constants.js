@@ -9,20 +9,39 @@ export const WORLD_ORIGIN = {
   region: 'Uttar Pradesh, India',
 };
 
-/** Real regional reference coordinates for future chunk streaming (Milestone 4). */
+/** Verified regional reference coordinates (OSM / Nominatim / Census sources). */
 export const AURAIYA_LANDMARKS = [
-  { id: 'auraiya', name: 'Auraiya City', lat: 26.4660, lon: 79.5125, milestone: 1 },
-  { id: 'dibiyapur', name: 'Dibiyapur', lat: 26.6258, lon: 79.5750, milestone: 4 },
-  { id: 'phaphund', name: 'Phaphund', lat: 26.5973, lon: 79.4614, milestone: 4 },
-  { id: 'babarpur', name: 'Babarpur Ajitmal', lat: 26.4694, lon: 79.3547, milestone: 4 },
-  { id: 'muradganj', name: 'Muradganj', lat: 26.4301, lon: 79.4765, milestone: 4 },
-  { id: 'yamuna', name: 'Yamuna River', lat: 26.4160, lon: 79.4500, milestone: 4 },
+  { id: 'auraiya', name: 'Auraiya Town', lat: 26.46452, lon: 79.51016, milestone: 3, verified: true },
+  { id: 'district_hospital', name: 'District Hospital Auraiya', lat: 26.46263, lon: 79.50784, milestone: 3, verified: true },
+  { id: 'arya_clinic', name: 'Arya Physiotherapy Clinic', lat: 26.46371, lon: 79.51404, milestone: 3, verified: true },
+  { id: 'dibiyapur', name: 'Dibiyapur', lat: 26.63070, lon: 79.55360, milestone: 4, verified: true },
+  { id: 'phaphund', name: 'Phaphund', lat: 26.59875, lon: 79.45375, milestone: 4, verified: true },
+  { id: 'babarpur', name: 'Babarpur / Sarai Ajitmal', lat: 26.55480, lon: 79.31870, milestone: 4, verified: true },
+  { id: 'muradganj', name: 'Muradganj', lat: 26.52094, lon: 79.38072, milestone: 4, verified: true },
+  { id: 'yamuna', name: 'Yamuna River', lat: 26.43082, lon: 79.47501, milestone: 4, verified: true },
 ];
 
 export const WORLD_BOUNDS = {
-  halfSize: 160, // 320m x 320m starter playable city sector
+  halfSize: 160, // Stylized Subhash Chowk starter core hub (kept intact)
   roadElevation: 0.02,
   sidewalkHeight: 0.16,
+  // Real OpenStreetMap Auraiya City Expansion playable sector
+  city: {
+    minX: -1360,
+    maxX: 1040,
+    minZ: -880,
+    maxZ: 1040,
+  },
+};
+
+export const CHUNK_CONFIG = {
+  size: 180,
+  colliderRadius: 1, // Keep Rapier colliders active only in immediate 3x3 ring (fast physics!)
+  renderRadius: {
+    low: 1,    // 3x3 chunks (max 9) for stable 45-60 FPS on POCO X6 5G
+    medium: 2, // 5x5 chunks with LOD-low outer ring
+    high: 2,   // 5x5 chunks with richer LOD
+  },
 };
 
 export const PLAYER_CONFIG = {

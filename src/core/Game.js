@@ -4,6 +4,7 @@ import { PhysicsWorld } from './PhysicsWorld.js';
 import { InputManager } from './InputManager.js';
 import { TextureFactory } from '../world/TextureFactory.js';
 import { WorldBuilder } from '../world/WorldBuilder.js';
+import { ChunkManager } from '../world/ChunkManager.js';
 import { Player } from '../entities/Player.js';
 import { FollowCamera } from '../entities/FollowCamera.js';
 import { Vehicle } from '../vehicles/Vehicle.js';
@@ -12,7 +13,8 @@ import { UIManager } from '../ui/UIManager.js';
 
 /**
  * Top-level game orchestrator owning fixed-timestep physics accumulator,
- * visual interpolation, throttled HUD/minimap updates, and live perf diagnostics.
+ * chunk-based OSM world streaming, visual interpolation, throttled HUD/minimap
+ * updates, and live perf diagnostics.
  */
 export class Game {
   constructor(canvas, uiRoot) {
@@ -33,12 +35,14 @@ export class Game {
         onResume: () => this.resumeGame(),
         onRespawn: () => this.respawnPlayer(),
         onMainMenu: () => this.returnToMenu(),
+        onTeleport: (x, z, label) => this.teleportToLocation(x, z, label),
       },
     });
 
     this.sceneManager = null;
     this.physics = null;
     this.worldBuilder = null;
+    this.chunkManager = null;
     this.player = null;
     this.vehicle = null;
     this.followCamera = null;
@@ -69,6 +73,10 @@ export class Game {
       if (this.followCamera) {
         this.followCamera.setBaseFov(vals.fov);
       }
+      if (this.chunkManager && this.player && this.vehicle) {
+        const focus = this.isDriving ? this.vehicle.position : this.player.position;
+        this.chunkManager.update(focus, vals.graphics);
+      }
     });
   }
 
@@ -78,28 +86,34 @@ export class Game {
     this.sceneManager = new SceneManager(this.canvas, this.settings);
 
     await this._nextFrame();
-    this.ui.setLoadingProgress(0.38, 'Initializing Rapier.js physics WASM...');
+    this.ui.setLoadingProgress(0.35, 'Initializing Rapier.js physics WASM...');
     this.physics = new PhysicsWorld();
     await this.physics.init();
 
     await this._nextFrame();
-    this.ui.setLoadingProgress(0.62, 'Generating Auraiya street materials...');
+    this.ui.setLoadingProgress(0.56, 'Generating Auraiya street materials...');
     const maxAniso = Math.min(4, this.sceneManager.renderer.capabilities.getMaxAnisotropy() || 2);
     const textures = new TextureFactory(maxAniso);
 
     await this._nextFrame();
-    this.ui.setLoadingProgress(0.80, 'Building optimized Subhash Chowk sector...');
+    this.ui.setLoadingProgress(0.72, 'Building Subhash Chowk hub...');
     this.worldBuilder = new WorldBuilder(this.sceneManager.scene, this.physics, textures);
     const mapData = this.worldBuilder.build();
-    this.ui.initMinimap(mapData);
 
-    this.ui.setLoadingProgress(0.92, 'Spawning player & UP 79 GT vehicle...');
+    await this._nextFrame();
+    this.ui.setLoadingProgress(0.84, 'Indexing real OpenStreetMap Auraiya chunks...');
+    this.chunkManager = new ChunkManager(this.sceneManager.scene, this.physics, textures);
+    this.ui.initMinimap(mapData, this.chunkManager);
+    this.ui.setCityData(this.chunkManager.getOsmData(), this.chunkManager.getCityPois());
+
+    this.ui.setLoadingProgress(0.93, 'Spawning player & UP 79 GT vehicle...');
     this.player = new Player(this.sceneManager.scene, this.physics);
     this.vehicle = new Vehicle(this.sceneManager.scene, this.physics, undefined, mapData.sidewalks || []);
     this.followCamera = new FollowCamera(this.sceneManager.camera, this.physics);
     this.followCamera.setBaseFov(this.settings.get('fov'));
     this.followCamera.snapToPlayer(this.player.position, this.player.facingYaw);
 
+    this.chunkManager.update(this.player.position, this.settings.get('graphics'));
     this.physics.step(PHYSICS_CONFIG.fixedDt);
 
     // Expose read-only inspection snapshot for debugging/testing
@@ -145,6 +159,7 @@ export class Game {
             pixelRatio: rs.pixelRatio,
           },
           colliders: this.physics.staticColliders.length,
+          chunks: this.chunkManager ? this.chunkManager.getChunkStats() : null,
         };
       },
     };
@@ -252,16 +267,34 @@ export class Game {
     return Math.hypot(dx, dz) <= VEHICLE_CONFIG.enterRadius;
   }
 
+  teleportToLocation(x, z, label = 'Location', yaw = 0) {
+    if (!this.player || !this.vehicle) return;
+    const targetPos = { x, y: 0.06, z };
+    this.chunkManager.update(targetPos, this.settings.get('graphics'));
+    if (this.isDriving) {
+      this.vehicle.speed = 0;
+      this.vehicle.actualSpeed = 0;
+      this.vehicle.heading = yaw;
+      this.vehicle.prevHeading = yaw;
+      this.vehicle.position.set(x, 0.02, z);
+      this.vehicle.prevPosition.copy(this.vehicle.position);
+      this.vehicle.controllerData.body.setTranslation({ x, y: this.vehicle.controllerData.sweepY, z }, true);
+      this.vehicle.syncMeshToPhysics();
+      this.followCamera.snapToTarget(this.vehicle.position, yaw + Math.PI, true);
+    } else {
+      this.player.teleportTo(targetPos, yaw);
+      this.followCamera.snapToPlayer(this.player.position, yaw);
+    }
+    this.physics.step(PHYSICS_CONFIG.fixedDt);
+    this.ui.closeModal();
+    if (this.mode === 'paused') this.resumeGame();
+    this.ui.showToast(`Arrived at ${label}.`, 2800);
+    this._syncTelemetryAttrs(true);
+  }
+
   detectZone(pos) {
-    const r = Math.hypot(pos.x, pos.z);
-    if (r < 21) return 'Subhash Chowk';
-    if (Math.abs(pos.z) < 12) return 'NH-19 Corridor';
-    if (pos.z < -42) return 'Sadar Bazaar';
-    if (pos.z > 42) return 'Station Road';
-    if (pos.x > 0 && pos.z < 0) return 'NE Market Block';
-    if (pos.x < 0 && pos.z < 0) return 'Main Chowk Plaza';
-    if (pos.x > 0 && pos.z > 0) return 'Chai Point Corner';
-    return 'Kisan Market';
+    if (this.chunkManager) return this.chunkManager.detectZone(pos);
+    return 'Subhash Chowk Hub';
   }
 
   handleEscape() {
@@ -280,6 +313,7 @@ export class Game {
     if (!rootEl || !this.player || !this.vehicle || !this.followCamera) return;
     const d = rootEl.dataset;
     const rs = this.sceneManager.getRenderStats();
+    const cs = this.chunkManager ? this.chunkManager.getChunkStats() : null;
     if (force || d.mode !== this.mode) d.mode = this.mode;
     d.driving = String(this.isDriving);
     d.preset = this.settings.get('graphics');
@@ -299,6 +333,13 @@ export class Game {
     d.cameraYaw = this.followCamera.yaw.toFixed(3);
     d.cameraDist = this.followCamera.currentDistance.toFixed(2);
     d.colliders = String(this.physics.staticColliders.length);
+    if (cs) {
+      d.chunksLoaded = String(cs.loaded);
+      d.chunksTotal = String(cs.totalIndexed);
+      d.lodHigh = String(cs.lodHigh);
+      d.lodLow = String(cs.lodLow);
+      d.chunkColliders = String(cs.chunkColliders);
+    }
     d.fps = String(Math.round(this.fps));
     d.drawCalls = String(rs.calls);
     d.triangles = String(rs.triangles);
@@ -394,6 +435,9 @@ export class Game {
       );
 
       this.worldBuilder.update(dt);
+      if (this.chunkManager) {
+        this.chunkManager.update(focusPos, this.settings.get('graphics'));
+      }
       this.sceneManager.updateShadowFocus(focusPos);
 
       // Update fast HUD values (speedometer / interact prompt) smoothly
@@ -424,6 +468,7 @@ export class Game {
         renderMs: this.renderMs,
         subSteps: this.lastSubSteps,
         renderStats: updateStats ? this.sceneManager.getRenderStats() : null,
+        chunkStats: updateStats && this.chunkManager ? this.chunkManager.getChunkStats() : null,
         presetLabel: this.settings.get('graphics').toUpperCase(),
         zoneName: this.detectZone(focusPos),
         interactable: prompt,
