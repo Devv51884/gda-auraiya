@@ -15,6 +15,7 @@ export class InputManager {
     this.runToggled = false;
     this.jumpQueued = false;
     this.interactQueued = false;
+    this.cameraToggleQueued = false;
     this.pauseQueued = false;
 
     // Dedicated mobile driving touch state (multi-touch safe)
@@ -38,17 +39,23 @@ export class InputManager {
     this.active = active;
     if (!active) {
       this.keys.clear();
-      this.moveVector.x = 0;
-      this.moveVector.y = 0;
+      this.resetWalkState();
       this.lookDelta.x = 0;
       this.lookDelta.y = 0;
-      this.runHeld = false;
-      this.jumpQueued = false;
       this.interactQueued = false;
+      this.cameraToggleQueued = false;
       this.resetDriveTouch();
       this.isDragging = false;
       this.releasePointerLock();
     }
+  }
+
+  resetWalkState() {
+    this.moveVector.x = 0;
+    this.moveVector.y = 0;
+    this.runHeld = false;
+    this.runToggled = false;
+    this.jumpQueued = false;
   }
 
   resetDriveTouch() {
@@ -82,6 +89,7 @@ export class InputManager {
       if (!wasDown) {
         if (e.code === 'Space') this.jumpQueued = true;
         if (e.code === 'KeyE') this.interactQueued = true;
+        if (e.code === 'KeyC') this.cameraToggleQueued = true;
       }
     });
 
@@ -277,6 +285,12 @@ export class InputManager {
   consumeInteract() {
     const q = this.interactQueued;
     this.interactQueued = false;
+    return q;
+  }
+
+  consumeCameraToggle() {
+    const q = this.cameraToggleQueued;
+    this.cameraToggleQueued = false;
     return q;
   }
 

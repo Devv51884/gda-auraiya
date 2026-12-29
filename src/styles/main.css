@@ -1355,3 +1355,31 @@ body {
   flex-shrink: 0;
 }
 
+/* Driving Camera View Toggle inside speedometer header */
+.speedo-cam-btn {
+  appearance: none;
+  pointer-events: auto;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(15, 23, 35, 0.85);
+  color: #e2e8f0;
+  border-radius: 4px;
+  padding: 2px 6px;
+  margin-left: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-display);
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+
+.speedo-cam-btn:hover,
+.speedo-cam-btn:active {
+  background: rgba(245, 158, 11, 0.25);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+

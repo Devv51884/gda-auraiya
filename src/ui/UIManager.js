@@ -61,7 +61,7 @@ export class UIManager {
             </button>
           </div>
           <div class="menu-meta">
-            <span>Milestone 3 &bull; Real OpenStreetMap Auraiya City Expansion</span>
+            <span>Milestone 3.5 &bull; Dense UP City, Facades &amp; Vehicle Camera</span>
             <span>Data &copy; OpenStreetMap contributors (ODbL 1.0)</span>
           </div>
         </div>
@@ -121,6 +121,10 @@ export class UIManager {
           <div class="speedo-header">
             <i class="fa-solid fa-gauge-high speedo-icon" aria-hidden="true"></i>
             <span id="speedo-car" class="speedo-car">UP 79 GT</span>
+            <button id="btn-drive-cam" type="button" class="speedo-cam-btn" title="Switch Camera View (C)" aria-label="Switch Driving Camera View">
+              <i class="fa-solid fa-eye" aria-hidden="true"></i>
+              <span id="speedo-cam-label">REAR</span>
+            </button>
           </div>
           <div class="speedo-main">
             <span id="speedo-value" class="speedo-value">0</span>
@@ -341,6 +345,7 @@ export class UIManager {
     this.speedoGearEl = this.root.querySelector('#speedo-gear');
     this.speedoStatusEl = this.root.querySelector('#speedo-status');
     this.speedoCarEl = this.root.querySelector('#speedo-car');
+    this.speedoCamLabelEl = this.root.querySelector('#speedo-cam-label');
     this.interactPrompt = this.root.querySelector('#interact-prompt');
     this.interactLabel = this.root.querySelector('#interact-label');
     this.toastEl = this.root.querySelector('#hud-toast');
@@ -375,6 +380,13 @@ export class UIManager {
     this.root.querySelector('#btn-done-controls').addEventListener('click', () => this.closeModal());
     this.root.querySelector('#btn-close-locations').addEventListener('click', () => this.closeModal());
     this.root.querySelector('#btn-done-locations').addEventListener('click', () => this.closeModal());
+
+    const camBtn = this.root.querySelector('#btn-drive-cam');
+    if (camBtn) {
+      camBtn.addEventListener('click', () => {
+        if (this.callbacks.onToggleCamera) this.callbacks.onToggleCamera();
+      });
+    }
 
     this.root.querySelector('#btn-map-zoom-in').addEventListener('click', () => {
       if (this.minimap) this.minimap.zoomIn();
@@ -645,6 +657,12 @@ export class UIManager {
     }
   }
 
+  setDriveCameraLabel(view) {
+    if (this.speedoCamLabelEl) {
+      this.speedoCamLabelEl.textContent = view === 'front' ? 'FRONT' : 'REAR';
+    }
+  }
+
   setDrivingMode(isDriving) {
     this.mobileControls.setDrivingMode(isDriving);
     this.speedoEl.classList.toggle('hidden', !isDriving);
@@ -653,8 +671,8 @@ export class UIManager {
         <span><kbd>W</kbd> Accel</span>
         <span><kbd>S</kbd> Brake/Rev</span>
         <span><kbd>A/D</kbd> Steer</span>
-        <span><kbd>Space</kbd> Handbrake</span>
-        <span><kbd>Drag</kbd> Camera</span>
+        <span><kbd>Space</kbd> Brake</span>
+        <span><kbd>C</kbd> Cam</span>
         <span><kbd>E</kbd> Exit</span>
       `;
     } else {

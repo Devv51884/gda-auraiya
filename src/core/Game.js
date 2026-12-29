@@ -35,7 +35,8 @@ export class Game {
         onResume: () => this.resumeGame(),
         onRespawn: () => this.respawnPlayer(),
         onMainMenu: () => this.returnToMenu(),
-        onTeleport: (x, z, label) => this.teleportToLocation(x, z, label),
+        onTeleport: (x, z, label, yaw) => this.teleportToLocation(x, z, label, yaw),
+        onToggleCamera: () => this.toggleDriveCamera(),
       },
     });
 
@@ -128,6 +129,7 @@ export class Game {
             x: Number(this.player.position.x.toFixed(2)),
             y: Number(this.player.position.y.toFixed(2)),
             z: Number(this.player.position.z.toFixed(2)),
+            visible: this.player.root.visible,
             state: this.player.state,
             grounded: this.player.isGrounded,
           },
@@ -147,6 +149,7 @@ export class Game {
             yaw: Number(this.followCamera.yaw.toFixed(3)),
             pitch: Number(this.followCamera.pitch.toFixed(3)),
             distance: Number(this.followCamera.currentDistance.toFixed(2)),
+            driveView: this.followCamera.driveView,
           },
           perf: {
             fps: Math.round(this.fps),
@@ -219,7 +222,12 @@ export class Game {
     this.isDriving = false;
     this.vehicle.isOccupied = false;
     this.vehicle.reset();
+    this.player.setVisible(true);
     this.player.respawn();
+    this.input.resetWalkState();
+    this.input.resetDriveTouch();
+    this.followCamera.setDriveView('rear');
+    this.ui.setDriveCameraLabel('rear');
     this.accumulator = 0;
     this.ui.setDrivingMode(false);
     this.followCamera.snapToPlayer(this.player.position, this.player.facingYaw);
@@ -235,15 +243,28 @@ export class Game {
     this._syncTelemetryAttrs(true);
   }
 
+  toggleDriveCamera() {
+    if (!this.isDriving || !this.followCamera) return;
+    const next = this.followCamera.toggleDriveView();
+    this.ui.setDriveCameraLabel(next);
+    this.ui.showToast(next === 'front' ? 'Front / Hood Camera' : 'Rear Chase Camera', 1300);
+    this._syncTelemetryAttrs(true);
+  }
+
   enterVehicle() {
     if (this.isDriving) return;
     this.isDriving = true;
     this.vehicle.isOccupied = true;
-    this.player.setVisible(false);
-    this.player.teleportTo({ x: this.vehicle.position.x, y: -12, z: this.vehicle.position.z });
+    this.input.resetWalkState();
     this.input.resetDriveTouch();
+    this.player.setVisible(false);
+    this.player.resetPose();
+    this.player.teleportTo({ x: this.vehicle.position.x, y: -12, z: this.vehicle.position.z });
+    this.followCamera.manualLookTimer = 99;
+    this.followCamera.setDriveView('rear');
+    this.ui.setDriveCameraLabel('rear');
     this.ui.setDrivingMode(true);
-    this.ui.showToast(`Entered ${this.vehicle.name}. W/Gas to drive, S/BRK brake, E/EXIT to leave.`, 3200);
+    this.ui.showToast(`Entered ${this.vehicle.name}. W/Gas drive, C/CAM view, E/EXIT leave.`, 3200);
     this._syncTelemetryAttrs(true);
   }
 
@@ -253,8 +274,12 @@ export class Game {
     this.isDriving = false;
     this.vehicle.isOccupied = false;
     this.input.resetDriveTouch();
+    this.input.resetWalkState();
+    this.followCamera.setDriveView('rear');
+    this.ui.setDriveCameraLabel('rear');
     this.player.setVisible(true);
     this.player.teleportTo(exitPos, this.vehicle.heading);
+    this.followCamera.manualLookTimer = 99;
     this.ui.setDrivingMode(false);
     this.ui.showToast(`Exited ${this.vehicle.name}.`, 1800);
     this._syncTelemetryAttrs(true);
@@ -321,6 +346,7 @@ export class Game {
     d.playerY = this.player.position.y.toFixed(2);
     d.playerZ = this.player.position.z.toFixed(2);
     d.playerState = this.isDriving ? 'driving' : this.player.state;
+    d.playerVisible = String(this.player.root.visible);
     d.grounded = String(this.isDriving ? true : this.player.isGrounded);
     d.vehicleX = this.vehicle.position.x.toFixed(2);
     d.vehicleZ = this.vehicle.position.z.toFixed(2);
@@ -332,6 +358,7 @@ export class Game {
     d.vehicleCols = String(this.vehicle.collisionCount);
     d.cameraYaw = this.followCamera.yaw.toFixed(3);
     d.cameraDist = this.followCamera.currentDistance.toFixed(2);
+    d.cameraView = this.followCamera.driveView;
     d.colliders = String(this.physics.staticColliders.length);
     if (cs) {
       d.chunksLoaded = String(cs.loaded);
@@ -374,6 +401,9 @@ export class Game {
       this.followCamera.updateMenuOrbit(dt);
       this.sceneManager.updateShadowFocus({ x: 0, z: 0 });
     } else if (this.mode === 'playing') {
+      if (this.input.consumeCameraToggle()) {
+        this.toggleDriveCamera();
+      }
       const interactPressed = this.input.consumeInteract();
 
       if (interactPressed) {

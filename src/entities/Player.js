@@ -175,6 +175,24 @@ export class Player {
     this.root.visible = visible;
   }
 
+  resetPose() {
+    this.state = 'idle';
+    this.animPhase = 0;
+    this.bodyGroup.position.y = 0;
+    this.bodyGroup.rotation.x = 0;
+    this.leftLeg.pivot.rotation.x = 0;
+    this.rightLeg.pivot.rotation.x = 0;
+    this.leftLeg.shinGroup.rotation.x = 0;
+    this.rightLeg.shinGroup.rotation.x = 0;
+    this.leftArm.pivot.rotation.x = 0.04;
+    this.rightArm.pivot.rotation.x = -0.04;
+    this.leftArm.forearm.rotation.x = -0.12;
+    this.rightArm.forearm.rotation.x = -0.12;
+    if (this.contactShadow && this.contactShadow.material) {
+      this.contactShadow.material.opacity = 0.28;
+    }
+  }
+
   teleportTo(pos, facingYaw = null) {
     const { body, halfHeight, radius } = this.controllerData;
     const centerY = pos.y + halfHeight + radius;
@@ -185,6 +203,7 @@ export class Player {
     this.horizontalSpeed = 0;
     this.isGrounded = true;
     if (facingYaw !== null) this.facingYaw = facingYaw;
+    this.resetPose();
     this.syncMeshToPhysics();
   }
 

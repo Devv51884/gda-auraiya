@@ -223,17 +223,23 @@ export class TextureFactory {
       ctx.fillRect(0, y - floorH + 5, w, 4);
 
       if (f === 0 && hasShopGround) {
-        // Ground-floor Indian market rolling shutters
+        // Ground-floor Indian market rolling shutters + colored shop fascia band
+        const fasciaColors = ['#991b1b', '#0f5c4d', '#1e3a8a', '#9a3412', '#3f3f46'];
+        ctx.fillStyle = fasciaColors[seed % fasciaColors.length];
+        ctx.fillRect(4, y - floorH + 9, w - 8, 12);
+        ctx.fillStyle = 'rgba(255,248,220,0.45)';
+        ctx.fillRect(16, y - floorH + 13, w - 32, 3);
+
         const bays = 3;
         const bayW = w / bays;
         for (let b = 0; b < bays; b++) {
           const sx = b * bayW + 10;
           const sw = bayW - 20;
-          const sh = floorH * 0.72;
+          const sh = floorH * 0.64;
           const sy = y - sh;
-          ctx.fillStyle = (b + seed) % 3 === 0 ? '#2f3d4c' : (b + seed) % 3 === 1 ? '#4a5560' : '#3a463d';
+          ctx.fillStyle = (b + seed) % 3 === 0 ? '#2b3948' : (b + seed) % 3 === 1 ? '#47525e' : '#35443a';
           ctx.fillRect(sx, sy, sw, sh);
-          ctx.strokeStyle = 'rgba(0,0,0,0.28)';
+          ctx.strokeStyle = 'rgba(0,0,0,0.34)';
           ctx.lineWidth = 1.5;
           for (let ry = sy + 6; ry < y; ry += 6) {
             ctx.beginPath();
@@ -241,12 +247,51 @@ export class TextureFactory {
             ctx.lineTo(sx + sw, ry);
             ctx.stroke();
           }
-          // Shutter header shadow
-          ctx.fillStyle = 'rgba(0,0,0,0.35)';
+          // Shutter lock strip & header shadow
+          ctx.fillStyle = 'rgba(245,158,11,0.35)';
+          ctx.fillRect(sx + sw * 0.5 - 6, y - 10, 12, 4);
+          ctx.fillStyle = 'rgba(0,0,0,0.4)';
           ctx.fillRect(sx - 2, sy - 4, sw + 4, 6);
         }
+      } else if (f === 0 && !hasShopGround) {
+        // Ground-floor UP residential entrance door + flanking barred windows + plinth
+        ctx.fillStyle = 'rgba(72,62,50,0.45)';
+        ctx.fillRect(0, y - 8, w, 8);
+        const dx = w * 0.5 - 22;
+        const dw = 44;
+        const dh = floorH * 0.72;
+        const dy = y - dh;
+        ctx.fillStyle = '#4a3222';
+        ctx.fillRect(dx - 4, dy - 4, dw + 8, dh + 4);
+        ctx.fillStyle = '#6b4226';
+        ctx.fillRect(dx, dy, dw, dh);
+        ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(dx + dw * 0.5, dy);
+        ctx.lineTo(dx + dw * 0.5, y);
+        ctx.stroke();
+        // Door lintel chhajja
+        ctx.fillStyle = 'rgba(235,228,214,0.85)';
+        ctx.fillRect(dx - 10, dy - 9, dw + 20, 6);
+
+        // Two ground-floor barred residential windows
+        for (const wx of [24, w - 66]) {
+          const wy = y - floorH * 0.66;
+          const ww = 42;
+          const wh = floorH * 0.4;
+          ctx.fillStyle = '#3a3430';
+          ctx.fillRect(wx - 3, wy - 3, ww + 6, wh + 6);
+          ctx.fillStyle = '#263a4d';
+          ctx.fillRect(wx, wy, ww, wh);
+          ctx.fillStyle = 'rgba(220,225,230,0.4)';
+          ctx.fillRect(wx + ww * 0.5 - 1, wy, 2, wh);
+          ctx.fillRect(wx, wy + wh * 0.5 - 1, ww, 2);
+          ctx.fillStyle = 'rgba(240,234,224,0.75)';
+          ctx.fillRect(wx - 5, wy + wh + 2, ww + 10, 4);
+        }
       } else {
-        // Upper floor recessed windows & grill bars
+        // Upper floor recessed windows & grill bars (+ subtle balcony rail on middle floor)
         const cols = 3;
         const colW = w / cols;
         for (let c = 0; c < cols; c++) {
@@ -254,23 +299,26 @@ export class TextureFactory {
           const wy = y - floorH * 0.72;
           const ww = colW - 44;
           const wh = floorH * 0.44;
-          // Frame
           ctx.fillStyle = '#3a3430';
           ctx.fillRect(wx - 3, wy - 3, ww + 6, wh + 6);
-          // Glass reflection gradient
           const wGrad = ctx.createLinearGradient(wx, wy, wx + ww, wy + wh);
           wGrad.addColorStop(0, '#2a3d52');
           wGrad.addColorStop(0.5, '#3e5e7a');
           wGrad.addColorStop(1, '#1d2834');
           ctx.fillStyle = wGrad;
           ctx.fillRect(wx, wy, ww, wh);
-          // Subtle grill
-          ctx.fillStyle = 'rgba(220,225,230,0.35)';
+          ctx.fillStyle = 'rgba(220,225,230,0.38)';
           ctx.fillRect(wx + ww * 0.5 - 1, wy, 2, wh);
           ctx.fillRect(wx, wy + wh * 0.5 - 1, ww, 2);
-          // Window sill
-          ctx.fillStyle = 'rgba(240,234,224,0.65)';
+          ctx.fillStyle = 'rgba(240,234,224,0.72)';
           ctx.fillRect(wx - 5, wy + wh + 2, ww + 10, 4);
+        }
+        if (f === 1 && floors >= 2 && seed % 2 === 0) {
+          ctx.fillStyle = 'rgba(30,41,59,0.55)';
+          ctx.fillRect(14, y - 16, w - 28, 3);
+          for (let bx = 18; bx < w - 16; bx += 14) {
+            ctx.fillRect(bx, y - 16, 2, 16);
+          }
         }
       }
     }

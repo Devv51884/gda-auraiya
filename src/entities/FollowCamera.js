@@ -31,6 +31,7 @@ export class FollowCamera {
 
     this.menuOrbitAngle = 0.42;
     this.manualLookTimer = 99;
+    this.driveView = 'rear'; // 'rear' | 'front'
     this.initialized = false;
   }
 
@@ -78,12 +79,49 @@ export class FollowCamera {
     return current + diff * alpha;
   }
 
+  setDriveView(view) {
+    this.driveView = view === 'front' ? 'front' : 'rear';
+    return this.driveView;
+  }
+
+  toggleDriveView() {
+    this.driveView = this.driveView === 'front' ? 'rear' : 'front';
+    return this.driveView;
+  }
+
   /**
-   * Unified update for both walking and driving states.
+   * Unified update for both walking and driving states (supports Rear Chase & optional Front/Hood driving view).
    */
   update(dt, { targetPos, isGrounded = true, isDriving = false, vehicle = null, excludeColliders = null }, input) {
     const look = input.consumeLookDelta();
     const hasManualLook = look.x !== 0 || look.y !== 0;
+
+    // Optional Front / Hood Driving Camera (keeps crimson hood nose visible in frame!)
+    if (isDriving && vehicle && this.driveView === 'front') {
+      const fwdX = Math.sin(vehicle.heading);
+      const fwdZ = Math.cos(vehicle.heading);
+      const desiredX = targetPos.x + fwdX * 0.42;
+      const desiredY = targetPos.y + 1.54;
+      const desiredZ = targetPos.z + fwdZ * 0.42;
+      const blend = 1 - Math.exp(-16.0 * dt);
+      this.camera.position.x += (desiredX - this.camera.position.x) * blend;
+      this.camera.position.y += (desiredY - this.camera.position.y) * blend;
+      this.camera.position.z += (desiredZ - this.camera.position.z) * blend;
+      this.camera.lookAt(
+        targetPos.x + fwdX * 18,
+        targetPos.y + 1.15,
+        targetPos.z + fwdZ * 18
+      );
+      const speedBoost = Math.min(Math.abs(vehicle.speed) / 24, 1) * 7.5;
+      const targetFov = this.baseFov + 4 + speedBoost;
+      if (Math.abs(this.camera.fov - targetFov) > 0.05) {
+        this.camera.fov += (targetFov - this.camera.fov) * (1 - Math.exp(-6.0 * dt));
+        this.camera.updateProjectionMatrix();
+      }
+      this.currentTarget.set(targetPos.x, targetPos.y + 1.5, targetPos.z);
+      this.yaw = this._wrapAngle(vehicle.heading + Math.PI);
+      return;
+    }
 
     if (hasManualLook) {
       const sensScale = look.isTouch

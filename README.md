@@ -26,6 +26,13 @@ A playable 3D open-world prototype set in **Auraiya, Uttar Pradesh, India**, bui
 - **Small-Town UP Environment:** Extruded real OSM building footprints, white/teal healthcare landmarks, plus clearly tagged procedural placeholder houses, commercial shop rows, 2 highway petrol stations (`NH-19` & `SH-21`), bus stops, public parking bays, median dividers, streetlights, direction road signs, and neem/peepal trees — batched with `InstancedMesh` and shared materials.
 - **Upgraded Minimap & Map Modal:** Minimap renders real OSM roads, footprints, amenities (`H`), petrol stations (`F`), bus stops (`B`), parking (`P`), zoom scale pill, and interactive **`+`/`-` zoom controls** (`58m` to `1.2km`). The new **MAP** modal uses Font Awesome Free icons (zero emojis) and shows a live SVG regional overview (`NH-19`, `Yamuna`, `Auraiya`, `Dibiyapur`, `Phaphund`, `Muradganj`, `Sarai Ajitmal`), `OSM` vs `HUB/PH` badges, verified coordinates/distances, Mission Preview (`Milestone 7`), and fast-travel `GO` buttons for playable city zones.
 
+## Milestone 3.5 Features (Implemented)
+
+- **Dense Textured UP City Environment:** Upgraded all expanded `ChunkManager` buildings from flat solid colors to shared procedural Indian PBR facade textures (`TextureFactory`) with ground-floor **rolling shop shutters + colored fascia bands**, **wooden residential doors + lintels + barred windows**, **middle-floor balconies**, **2nd-row mohalla residential infill**, **interlocking concrete footpaths** flanking every road, **junction zebra crossings**, extra **public parking bays**, **roadside yellow bollards**, **market chai/fruit kiosks**, and **neem/peepal shade trees**.
+- **Real OSM Footprint & Pin Polish:** Fixed `ExtrudeGeometry` UV tiling on real OSM building footprints, deduplicated co-located `District Hospital` / `Blood Bank` boxes and minimap `H` pins into one clean white extruded hospital footprint crowned by a teal/red-cross rooftop beacon, and fixed `onTeleport` forwarding `yaw` so `GO` faces directly toward landmarks.
+- **Hardened Player ↔ Vehicle Interaction:** Added `InputManager.resetWalkState()` (prevents `Space` handbrake from queueing a post-exit jump), `Player.resetPose()` (clears frozen mid-stride limbs on enter/exit), and 8-direction collision-checked exit placement (`2.15m` lateral clearance) preventing player/vehicle mesh overlap.
+- **Optional Front / Hood Driving Camera:** Toggle smoothly between **Rear Chase** and **Front / Hood View** via **`C`** on PC or the **`CAM` (`fa-eye`)** button in the driving speedometer header.
+
 ## Roadmap
 
 - **Milestone 4:** Expand real OSM chunk coverage along SH-21 & NH-19 to Dibiyapur, Phaphund, Babarpur Ajitmal, Muradganj & Yamuna riverbanks

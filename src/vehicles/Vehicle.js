@@ -332,10 +332,14 @@ export class Vehicle {
     const rightZ = fwdX;
 
     const candidates = [
-      { x: -rightX, z: -rightZ, dist: 2.05 }, // Driver side (left)
-      { x: rightX, z: rightZ, dist: 2.05 },   // Passenger side (right)
-      { x: -fwdX, z: -fwdZ, dist: 3.15 },      // Rear fallback
-      { x: fwdX, z: fwdZ, dist: 3.15 },        // Front fallback
+      { x: -rightX, z: -rightZ, dist: 2.15 }, // Driver side (left)
+      { x: rightX, z: rightZ, dist: 2.15 },   // Passenger side (right)
+      { x: (-rightX - fwdX) * 0.707, z: (-rightZ - fwdZ) * 0.707, dist: 2.65 }, // Rear-left
+      { x: (rightX - fwdX) * 0.707, z: (rightZ - fwdZ) * 0.707, dist: 2.65 },   // Rear-right
+      { x: (-rightX + fwdX) * 0.707, z: (-rightZ + fwdZ) * 0.707, dist: 2.65 }, // Front-left
+      { x: (rightX + fwdX) * 0.707, z: (rightZ + fwdZ) * 0.707, dist: 2.65 },   // Front-right
+      { x: -fwdX, z: -fwdZ, dist: 3.25 },     // Rear fallback
+      { x: fwdX, z: fwdZ, dist: 3.25 },       // Front fallback
     ];
 
     const origin = { x: this.position.x, y: this.position.y + 0.95, z: this.position.z };
@@ -352,10 +356,13 @@ export class Vehicle {
         return { x: ex, y: this._sampleGroundY(ex, ez) + 0.04, z: ez };
       }
     }
+    // Last-resort safe offset beside vehicle (prevents mesh overlap!)
+    const ex = this.position.x - rightX * 2.15;
+    const ez = this.position.z - rightZ * 2.15;
     return {
-      x: this.position.x,
-      y: this.position.y + 0.5,
-      z: this.position.z,
+      x: ex,
+      y: this._sampleGroundY(ex, ez) + 0.12,
+      z: ez,
     };
   }
 
