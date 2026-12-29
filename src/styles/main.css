@@ -743,6 +743,157 @@ body {
   gap: 0.5rem;
 }
 
+/* ===== VEHICLE SPEEDOMETER ===== */
+.hud-speedo {
+  position: absolute;
+  bottom: max(64px, calc(env(safe-area-inset-bottom) + 52px));
+  right: max(18px, env(safe-area-inset-right));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  background: var(--panel-bg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: 8px 14px;
+  backdrop-filter: blur(8px);
+  z-index: 20;
+  pointer-events: none;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.38);
+}
+
+#screen-hud.touch-enabled .hud-speedo {
+  bottom: auto;
+  top: max(142px, calc(env(safe-area-inset-top) + 128px));
+  right: max(14px, env(safe-area-inset-right));
+}
+
+.speedo-main {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+}
+
+.speedo-value {
+  font-family: var(--font-display);
+  font-size: 2.35rem;
+  font-weight: 700;
+  line-height: 0.95;
+  color: #ffffff;
+  font-variant-numeric: tabular-nums;
+}
+
+.speedo-unit {
+  font-family: var(--font-display);
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+}
+
+.speedo-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.speedo-gear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 18px;
+  border-radius: 3px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-family: var(--font-display);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.speedo-car {
+  font-family: var(--font-display);
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+}
+
+/* ===== MOBILE DRIVING CONTROLS ===== */
+.touch-mode-group {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.touch-btn.is-highlight {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.35);
+}
+
+.touch-steer-pad {
+  position: absolute;
+  bottom: max(26px, env(safe-area-inset-bottom));
+  left: max(22px, env(safe-area-inset-left));
+  display: flex;
+  gap: 14px;
+  pointer-events: auto;
+}
+
+.touch-steer-btn {
+  width: 74px;
+  height: 74px;
+  border-radius: 18px;
+  font-size: 1.55rem;
+}
+
+.touch-drive-actions {
+  position: absolute;
+  bottom: max(24px, env(safe-area-inset-bottom));
+  right: max(20px, env(safe-area-inset-right));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+  pointer-events: auto;
+}
+
+.touch-btn-exit {
+  width: 68px;
+  height: 44px;
+  border-radius: 12px;
+  font-size: 0.85rem;
+}
+
+.touch-pedals {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.touch-pedal {
+  border-radius: 16px;
+  font-size: 0.92rem;
+}
+
+.touch-pedal-rev {
+  width: 60px;
+  height: 62px;
+}
+
+.touch-pedal-brake {
+  width: 62px;
+  height: 68px;
+  border-color: rgba(239, 68, 68, 0.72);
+}
+
+.touch-pedal-gas {
+  width: 74px;
+  height: 92px;
+  border-color: rgba(16, 185, 129, 0.78);
+  background: rgba(16, 185, 129, 0.24);
+}
+
 @media (max-width: 720px) {
   .pc-hint {
     display: none;
@@ -769,5 +920,53 @@ body {
   .touch-btn-sm {
     width: 52px;
     height: 52px;
+  }
+}
+
+/* POCO X6 5G & Android landscape optimization */
+@media (orientation: landscape) and (max-height: 540px) {
+  #minimap-canvas {
+    width: 106px;
+    height: 106px;
+  }
+  .hud-coords {
+    font-size: 0.64rem;
+  }
+  .hud-speedo {
+    bottom: auto;
+    top: 122px;
+    right: max(14px, env(safe-area-inset-right));
+    padding: 5px 10px;
+  }
+  .speedo-value {
+    font-size: 1.7rem;
+  }
+  .touch-steer-pad {
+    bottom: 18px;
+    left: max(18px, env(safe-area-inset-left));
+    gap: 12px;
+  }
+  .touch-steer-btn {
+    width: 68px;
+    height: 68px;
+  }
+  .touch-drive-actions {
+    bottom: 16px;
+    right: max(16px, env(safe-area-inset-right));
+  }
+  .touch-pedal-gas {
+    width: 70px;
+    height: 82px;
+  }
+  .touch-pedal-brake {
+    width: 58px;
+    height: 62px;
+  }
+  .touch-pedal-rev {
+    width: 56px;
+    height: 56px;
+  }
+  .interact-prompt {
+    bottom: 24px;
   }
 }

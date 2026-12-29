@@ -55,7 +55,7 @@ export class UIManager {
             <button id="btn-open-controls" type="button" class="btn btn-secondary">CONTROLS</button>
           </div>
           <div class="menu-meta">
-            <span>Milestone 1 &bull; Foundation</span>
+            <span>Milestone 2 &bull; Camera Fix + Vehicle System</span>
             <span>Map data planned: &copy; OpenStreetMap contributors</span>
           </div>
         </div>
@@ -90,6 +90,18 @@ export class UIManager {
           </div>
         </div>
 
+        <!-- VEHICLE SPEEDOMETER (shown only while driving) -->
+        <div id="hud-speedo" class="hud-speedo hidden" aria-label="Vehicle speedometer">
+          <div class="speedo-main">
+            <span id="speedo-value" class="speedo-value">0</span>
+            <span class="speedo-unit">KM/H</span>
+          </div>
+          <div class="speedo-meta">
+            <span id="speedo-gear" class="speedo-gear">P</span>
+            <span id="speedo-car" class="speedo-car">UP 79 GT</span>
+          </div>
+        </div>
+
         <div id="interact-prompt" class="interact-prompt hidden">
           <span class="keycap">E</span>
           <span id="interact-label">Interact</span>
@@ -102,7 +114,7 @@ export class UIManager {
           <span><kbd>Shift</kbd> Run</span>
           <span><kbd>Space</kbd> Jump</span>
           <span><kbd>Drag</kbd> Camera</span>
-          <span><kbd>E</kbd> Use</span>
+          <span><kbd>E</kbd> Use / Car</span>
           <span><kbd>Esc</kbd> Pause</span>
         </div>
       </section>
@@ -187,22 +199,22 @@ export class UIManager {
             <div>
               <h3 class="ctrl-heading">PC Keyboard &amp; Mouse</h3>
               <ul class="ctrl-list">
-                <li><kbd>W A S D</kbd> <span>Move character</span></li>
+                <li><kbd>W A S D</kbd> <span>Move / Drive &amp; Steer</span></li>
                 <li><kbd>Shift</kbd> <span>Sprint / Run</span></li>
-                <li><kbd>Space</kbd> <span>Jump</span></li>
+                <li><kbd>Space</kbd> <span>Jump / Handbrake</span></li>
                 <li><kbd>Mouse Drag</kbd> <span>Rotate camera (double-click to lock)</span></li>
-                <li><kbd>E</kbd> <span>Interact with markers</span></li>
+                <li><kbd>E</kbd> <span>Enter/Exit car or Use marker</span></li>
                 <li><kbd>Esc</kbd> <span>Pause game</span></li>
               </ul>
             </div>
             <div>
               <h3 class="ctrl-heading">Android &amp; Touch</h3>
               <ul class="ctrl-list">
-                <li><kbd>Stick</kbd> <span>Move in any direction</span></li>
-                <li><kbd>Swipe</kbd> <span>Rotate camera (right half)</span></li>
-                <li><kbd>RUN</kbd> <span>Toggle sprint</span></li>
-                <li><kbd>JUMP</kbd> <span>Jump over curbs</span></li>
-                <li><kbd>USE</kbd> <span>Interact with nearby point</span></li>
+                <li><kbd>Stick</kbd> <span>Walk in any direction</span></li>
+                <li><kbd>Swipe</kbd> <span>Rotate camera (right/upper screen)</span></li>
+                <li><kbd>RUN / JUMP</kbd> <span>Sprint &amp; jump on foot</span></li>
+                <li><kbd>USE / EXIT</kbd> <span>Enter/Exit car or interact</span></li>
+                <li><kbd>◀ ▶ GAS BRK REV</kbd> <span>Drive controls in car</span></li>
               </ul>
             </div>
           </div>
@@ -229,6 +241,10 @@ export class UIManager {
     this.fpsEl = this.root.querySelector('#hud-fps');
     this.zoneEl = this.root.querySelector('#hud-zone');
     this.stateEl = this.root.querySelector('#hud-state');
+    this.speedoEl = this.root.querySelector('#hud-speedo');
+    this.speedoValEl = this.root.querySelector('#speedo-value');
+    this.speedoGearEl = this.root.querySelector('#speedo-gear');
+    this.speedoCarEl = this.root.querySelector('#speedo-car');
     this.interactPrompt = this.root.querySelector('#interact-prompt');
     this.interactLabel = this.root.querySelector('#interact-label');
     this.toastEl = this.root.querySelector('#hud-toast');
@@ -315,6 +331,7 @@ export class UIManager {
     this.closeModal();
 
     const showTouch = mode === 'playing' && this.settings.shouldShowTouchControls();
+    this.hudEl.classList.toggle('touch-enabled', showTouch);
     this.mobileControls.setVisible(showTouch);
     this.pcHintEl.classList.toggle('hidden', showTouch);
   }
@@ -357,20 +374,53 @@ export class UIManager {
 
     const isTouchOn = this.settings.shouldShowTouchControls();
     this.touchToggleBtn.classList.toggle('is-active', isTouchOn);
+    this.hudEl.classList.toggle('touch-enabled', isTouchOn);
     if (!this.hudEl.classList.contains('hidden') && this.pauseEl.classList.contains('hidden')) {
       this.mobileControls.setVisible(isTouchOn);
       this.pcHintEl.classList.toggle('hidden', isTouchOn);
     }
   }
 
-  updateHUD({ playerPos, playerYaw, cameraYaw, playerState, fps, zoneName, interactable }) {
-    if (this.minimap) {
-      this.minimap.render(playerPos, playerYaw, cameraYaw);
+  setDrivingMode(isDriving) {
+    this.mobileControls.setDrivingMode(isDriving);
+    this.speedoEl.classList.toggle('hidden', !isDriving);
+    if (isDriving) {
+      this.pcHintEl.innerHTML = `
+        <span><kbd>W</kbd> Accel</span>
+        <span><kbd>S</kbd> Brake/Rev</span>
+        <span><kbd>A/D</kbd> Steer</span>
+        <span><kbd>Space</kbd> Handbrake</span>
+        <span><kbd>Drag</kbd> Camera</span>
+        <span><kbd>E</kbd> Exit</span>
+      `;
+    } else {
+      this.pcHintEl.innerHTML = `
+        <span><kbd>WASD</kbd> Move</span>
+        <span><kbd>Shift</kbd> Run</span>
+        <span><kbd>Space</kbd> Jump</span>
+        <span><kbd>Drag</kbd> Camera</span>
+        <span><kbd>E</kbd> Use / Car</span>
+        <span><kbd>Esc</kbd> Pause</span>
+      `;
     }
-    this.coordsEl.textContent = formatCoordinates(playerPos.x, playerPos.z);
+  }
+
+  updateHUD({ focusPos, focusYaw, cameraYaw, statusTag, fps, zoneName, interactable, vehicle, isDriving }) {
+    if (this.minimap) {
+      this.minimap.render(focusPos, focusYaw, cameraYaw, vehicle, isDriving);
+    }
+    this.coordsEl.textContent = formatCoordinates(focusPos.x, focusPos.z);
     this.fpsEl.textContent = `${Math.round(fps)} FPS`;
     this.zoneEl.textContent = zoneName;
-    this.stateEl.textContent = playerState.toUpperCase();
+    this.stateEl.textContent = statusTag.toUpperCase();
+
+    if (isDriving && vehicle) {
+      this.speedoValEl.textContent = String(vehicle.getSpeedKmh());
+      this.speedoGearEl.textContent = vehicle.getGearLabel();
+      this.speedoCarEl.textContent = vehicle.name;
+    }
+
+    this.mobileControls.setInteractHighlight(Boolean(interactable));
 
     if (interactable) {
       this.interactPrompt.classList.remove('hidden');

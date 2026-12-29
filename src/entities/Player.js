@@ -167,6 +167,24 @@ export class Player {
     this.horizontalSpeed = 0;
     this.isGrounded = true;
     this.facingYaw = Math.PI;
+    this.root.visible = true;
+    this.syncMeshToPhysics();
+  }
+
+  setVisible(visible) {
+    this.root.visible = visible;
+  }
+
+  teleportTo(pos, facingYaw = null) {
+    const { body, halfHeight, radius } = this.controllerData;
+    const centerY = pos.y + halfHeight + radius;
+    body.setTranslation({ x: pos.x, y: centerY, z: pos.z }, true);
+    body.setNextKinematicTranslation({ x: pos.x, y: centerY, z: pos.z });
+    this.position.set(pos.x, pos.y, pos.z);
+    this.velocityY = 0;
+    this.horizontalSpeed = 0;
+    this.isGrounded = true;
+    if (facingYaw !== null) this.facingYaw = facingYaw;
     this.syncMeshToPhysics();
   }
 

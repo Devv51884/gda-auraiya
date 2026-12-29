@@ -9,13 +9,22 @@ export class InputManager {
 
     this.keys = new Set();
     this.moveVector = { x: 0, y: 0 }; // Touch joystick (-1..1)
-    this.lookDelta = { x: 0, y: 0 };
+    this.lookDelta = { x: 0, y: 0, isTouch: false };
 
     this.runHeld = false;
     this.runToggled = false;
     this.jumpQueued = false;
     this.interactQueued = false;
     this.pauseQueued = false;
+
+    // Dedicated mobile driving touch state (multi-touch safe)
+    this.driveTouch = {
+      gas: false,
+      brake: false,
+      reverse: false,
+      left: false,
+      right: false,
+    };
 
     this.isPointerLocked = false;
     this.isDragging = false;
@@ -31,12 +40,23 @@ export class InputManager {
       this.keys.clear();
       this.moveVector.x = 0;
       this.moveVector.y = 0;
+      this.lookDelta.x = 0;
+      this.lookDelta.y = 0;
       this.runHeld = false;
       this.jumpQueued = false;
       this.interactQueued = false;
+      this.resetDriveTouch();
       this.isDragging = false;
       this.releasePointerLock();
     }
+  }
+
+  resetDriveTouch() {
+    this.driveTouch.gas = false;
+    this.driveTouch.brake = false;
+    this.driveTouch.reverse = false;
+    this.driveTouch.left = false;
+    this.driveTouch.right = false;
   }
 
   bindEvents() {
@@ -62,9 +82,6 @@ export class InputManager {
       if (!wasDown) {
         if (e.code === 'Space') this.jumpQueued = true;
         if (e.code === 'KeyE') this.interactQueued = true;
-        if (e.code === 'KeyC') {
-          // Optional quick pointer lock toggle / camera reset not conflicting with movement
-        }
       }
     });
 
@@ -74,6 +91,7 @@ export class InputManager {
 
     window.addEventListener('blur', () => {
       this.keys.clear();
+      this.resetDriveTouch();
       this.isDragging = false;
     });
 
@@ -85,9 +103,9 @@ export class InputManager {
       this.isPointerLocked = false;
     });
 
-    // Mouse look: supports BOTH Pointer Lock and click-drag fallback (great in webviews/sandboxes)
+    // Mouse look: supports BOTH Pointer Lock and click-drag fallback
     this.canvas.addEventListener('mousedown', (e) => {
-      if (!this.active) return;
+      if (!this.active || e.button !== 0) return;
       this.isDragging = true;
       this.lastPointer.x = e.clientX;
       this.lastPointer.y = e.clientY;
@@ -103,15 +121,19 @@ export class InputManager {
       const invert = this.settings.get('invertY') ? -1 : 1;
 
       if (this.isPointerLocked) {
-        this.lookDelta.x += e.movementX * sens;
-        this.lookDelta.y += e.movementY * sens * invert;
+        const dx = Math.max(-85, Math.min(85, e.movementX || 0));
+        const dy = Math.max(-85, Math.min(85, e.movementY || 0));
+        this.lookDelta.x += dx * sens;
+        this.lookDelta.y += dy * sens * invert;
+        this.lookDelta.isTouch = false;
       } else if (this.isDragging) {
-        const dx = e.clientX - this.lastPointer.x;
-        const dy = e.clientY - this.lastPointer.y;
+        const dx = Math.max(-85, Math.min(85, e.clientX - this.lastPointer.x));
+        const dy = Math.max(-85, Math.min(85, e.clientY - this.lastPointer.y));
         this.lastPointer.x = e.clientX;
         this.lastPointer.y = e.clientY;
-        this.lookDelta.x += dx * sens * 1.15;
-        this.lookDelta.y += dy * sens * 1.15 * invert;
+        this.lookDelta.x += dx * sens;
+        this.lookDelta.y += dy * sens * invert;
+        this.lookDelta.isTouch = false;
       }
     });
 
@@ -151,13 +173,23 @@ export class InputManager {
     this.moveVector.y = y;
   }
 
+  /** Called by MobileControls driving buttons. */
+  setDriveTouchControl(control, pressed) {
+    if (control in this.driveTouch) {
+      this.driveTouch[control] = Boolean(pressed);
+    }
+  }
+
   /** Called by MobileControls camera swipe pad. */
   addTouchLook(dx, dy) {
     if (!this.active) return;
     const sens = this.settings.get('mouseSensitivity') ?? 1.0;
     const invert = this.settings.get('invertY') ? -1 : 1;
-    this.lookDelta.x += dx * sens;
-    this.lookDelta.y += dy * sens * invert;
+    const cx = Math.max(-75, Math.min(75, dx));
+    const cy = Math.max(-75, Math.min(75, dy));
+    this.lookDelta.x += cx * sens;
+    this.lookDelta.y += cy * sens * invert;
+    this.lookDelta.isTouch = true;
   }
 
   triggerJump() {
@@ -195,6 +227,26 @@ export class InputManager {
     return { x, y };
   }
 
+  /** Returns unified PC + mobile driving input. */
+  getDriveInput() {
+    const accel = this.keys.has('KeyW') || this.keys.has('ArrowUp') || this.driveTouch.gas;
+    const brakeKey = this.keys.has('KeyS') || this.keys.has('ArrowDown');
+    const handbrake = this.keys.has('Space') || this.driveTouch.brake;
+    const reverse = brakeKey || this.driveTouch.reverse;
+
+    let steer = 0;
+    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft') || this.driveTouch.left) steer -= 1;
+    if (this.keys.has('KeyD') || this.keys.has('ArrowRight') || this.driveTouch.right) steer += 1;
+
+    return {
+      throttle: accel ? 1 : 0,
+      brakeOrReverse: reverse ? 1 : 0,
+      handbrake,
+      steer,
+      explicitReverse: this.driveTouch.reverse,
+    };
+  }
+
   isRunning() {
     return (
       this.keys.has('ShiftLeft') ||
@@ -205,9 +257,14 @@ export class InputManager {
   }
 
   consumeLookDelta() {
-    const out = { x: this.lookDelta.x, y: this.lookDelta.y };
+    const out = {
+      x: this.lookDelta.x,
+      y: this.lookDelta.y,
+      isTouch: this.lookDelta.isTouch,
+    };
     this.lookDelta.x = 0;
     this.lookDelta.y = 0;
+    this.lookDelta.isTouch = false;
     return out;
   }
 

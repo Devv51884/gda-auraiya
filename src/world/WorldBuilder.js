@@ -710,15 +710,6 @@ export class WorldBuilder {
         radius: 3.2,
         color: '#10b981',
       },
-      {
-        id: 'vehicle_bay',
-        x: 22.0,
-        z: 6.2,
-        label: 'NH-19 Vehicle Point',
-        message: 'Cars and motorcycles with Rapier driving physics, enter/exit and speedometer unlock in Milestone 3.',
-        radius: 3.6,
-        color: '#38bdf8',
-      },
     ];
 
     for (const s of spots) {

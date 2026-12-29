@@ -41,18 +41,48 @@ export const PLAYER_CONFIG = {
 };
 
 export const CAMERA_CONFIG = {
-  defaultDistance: 6.2,
-  minDistance: 2.8,
-  maxDistance: 10.5,
-  targetHeightOffset: 1.48,
-  minPitch: -0.35, // Looking slightly up
-  maxPitch: 1.05,  // Looking down from above
+  defaultDistance: 6.0,
+  driveDistance: 8.6,
+  minDistance: 2.6,
+  maxDistance: 12.0,
+  targetHeightOffset: 1.56,
+  driveHeightOffset: 2.05,
+  minPitch: -0.22, // Slight upward look without going under ground
+  maxPitch: 1.05,  // Overhead view
   defaultPitch: 0.24,
-  defaultYaw: Math.PI * 0.22,
-  smoothing: 10.0,
-  mouseSensitivity: 0.0026,
-  touchSensitivity: 0.0055,
-  collisionPadding: 0.32,
+  drivePitch: 0.27,
+  defaultYaw: 0.0, // Behind player facing north (-Z) toward Subhash Chowk
+  xzSmoothing: 11.0,
+  ySmoothing: 9.0,
+  jumpYSmoothing: 2.8, // Gentle vertical tracking during jumps
+  driveAutoAlignSpeed: 2.8,
+  driveAutoAlignDelay: 1.05, // Seconds after manual drag before gentle re-center
+  mouseSensitivity: 0.0032,
+  touchSensitivity: 0.0052,
+  maxLookDelta: 85, // Clamp single-frame delta to prevent sudden snapping
+  collisionPadding: 0.34,
+};
+
+export const VEHICLE_CONFIG = {
+  spawn: { x: 22.5, y: 0.02, z: 5.0, heading: -Math.PI * 0.5 }, // South NH-19 lane facing West
+  width: 1.92,
+  height: 1.42,
+  length: 4.38,
+  wheelRadius: 0.36,
+  wheelWidth: 0.26,
+  wheelbase: 2.68,
+  maxForwardSpeed: 24.0, // ~86 km/h
+  maxReverseSpeed: 9.5,  // ~34 km/h
+  acceleration: 12.0,
+  reverseAcceleration: 8.5,
+  brakeDecel: 20.0,
+  handbrakeDecel: 26.0,
+  coastDrag: 4.2,
+  maxSteerAngle: 0.54, // radians (~31 deg)
+  steerSpeed: 5.8,
+  enterRadius: 4.4,
+  stepHeight: 0.24,
+  name: 'UP 79 GT',
 };
 
 export const GRAPHICS_PRESETS = {
@@ -102,5 +132,5 @@ export const STORAGE_KEYS = {
 export const INITIAL_PLAYER_STATE = {
   wallet: 1500,
   zone: 'Subhash Chowk',
-  milestone: 'Milestone 1',
+  milestone: 'Milestone 2',
 };

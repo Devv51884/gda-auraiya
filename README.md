@@ -11,10 +11,16 @@ A playable 3D open-world prototype set in **Auraiya, Uttar Pradesh, India**, bui
 - **UI & Cross-Platform Controls:** Loading screen, Main Menu over live 3D orbit, real-time top-down Minimap with WGS84 coordinates, Wallet (`₹ 1,500`), contextual interaction markers (`E`), Pause Menu, Settings & Controls modals, and responsive Mobile Touch Controls (virtual joystick, camera swipe zone, `RUN`, `USE`, `JUMP`).
 - **PWA Foundation:** `manifest.webmanifest` and offline-friendly asset setup.
 
+## Milestone 2 Features (Implemented)
+
+- **Fixed Third-Person Camera:** Proper behind-player spawn alignment, separate XZ vs vertical jump damping, 5-probe Rapier wall collision avoidance (`collider.handle` filtering), clamped PC mouse & mobile touch sensitivity, smooth walk ↔ drive transitions (`6.0m` ↔ `8.6m`), subtle speed FOV kick, and gentle auto-chase alignment behind the moving vehicle.
+- **Playable Vehicle (`UP 79 GT`):** Metallic crimson compact SUV/hatchback parked on NH-19 (`22.5, 5.0`) with Rapier kinematic cuboid collision & sliding, bicycle steering physics, acceleration/braking/reverse/handbrake, rolling & steering wheels, subtle body pitch/roll, glowing brake/reverse lights, and safe door-side exit raycast check.
+- **Dual Mobile Controls (POCO X6 5G Landscape Optimized):** Automatically switches between Walking (joystick, `RUN`, `JUMP`, `USE`) and Driving (multi-touch `◀`, `▶`, `GAS`, `BRK`, `REV`, `EXIT`) with non-overlapping speedometer HUD (`KM/H`, gear `P/R/D`).
+- **Updated Minimap:** Shows live parked/driven vehicle icon and smoothly zooms out while driving.
+
 ## Roadmap
 
-- **Milestone 2:** Upgraded player animations & physics interactions
-- **Milestone 3:** Cars & motorcycles driving physics, enter/exit, speedometer
+- **Milestone 3:** Motorcycles, additional cars & vehicle switching
 - **Milestone 4:** Real OpenStreetMap road/building ingestion & chunk streaming (Auraiya, Dibiyapur, Phaphund, Babarpur Ajitmal, Muradganj, NH-19, Yamuna surroundings)
 - **Milestone 5:** Detailed Indian architecture, markets, day/night cycle, rain & weather
 - **Milestone 6:** NPC pedestrians & AI traffic

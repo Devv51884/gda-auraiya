@@ -1,21 +1,23 @@
 /**
  * Live top-down city radar canvas showing Auraiya roads, Subhash Chowk,
- * buildings, interactive points, and player heading.
+ * buildings, interactive points, drivable car icon, and player heading.
  */
 export class Minimap {
   constructor(canvas, mapData) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.mapData = mapData;
-    this.viewRadius = 72; // meters visible from center to edge
+    this.viewRadius = 72; // meters visible while walking (zooms out slightly when driving)
   }
 
-  render(playerPos, playerYaw, cameraYaw) {
+  render(focusPos, headingYaw, cameraYaw, vehicle = null, isDriving = false) {
     const ctx = this.ctx;
     const w = this.canvas.width;
     const h = this.canvas.height;
     const cx = w * 0.5;
     const cy = h * 0.5;
+    const targetRadius = isDriving ? 94 : 72;
+    this.viewRadius += (targetRadius - this.viewRadius) * 0.14;
     const scale = (Math.min(w, h) * 0.5) / this.viewRadius;
 
     ctx.clearRect(0, 0, w, h);
@@ -25,12 +27,10 @@ export class Minimap {
     ctx.fillRect(0, 0, w, h);
 
     ctx.save();
-    // Clip to rounded radar viewport
     ctx.translate(cx, cy);
 
-    // Draw north-up map centered on player for crisp geographical readability
-    const toX = (wx) => (wx - playerPos.x) * scale;
-    const toY = (wz) => (wz - playerPos.z) * scale;
+    const toX = (wx) => (wx - focusPos.x) * scale;
+    const toY = (wz) => (wz - focusPos.z) * scale;
 
     // Roads
     ctx.fillStyle = '#333d47';
@@ -79,11 +79,24 @@ export class Minimap {
     for (const item of this.mapData.interactables) {
       ctx.fillStyle = item.color;
       ctx.beginPath();
-      ctx.arc(toX(item.x), toY(item.z), 4.2, 0, Math.PI * 2);
+      ctx.arc(toX(item.x), toY(item.z), 4.0, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = '#0d1117';
       ctx.lineWidth = 1.5;
       ctx.stroke();
+    }
+
+    // Parked car icon when walking
+    if (vehicle && !isDriving) {
+      ctx.save();
+      ctx.translate(toX(vehicle.position.x), toY(vehicle.position.z));
+      ctx.rotate(-vehicle.heading + Math.PI);
+      ctx.fillStyle = '#ef4444';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.4;
+      ctx.fillRect(-3.5, -6, 7, 12);
+      ctx.strokeRect(-3.5, -6, 7, 12);
+      ctx.restore();
     }
 
     // Camera FOV wedge (subtle)
@@ -97,19 +110,17 @@ export class Minimap {
     ctx.fill();
     ctx.restore();
 
-    // Player chevron (pointing toward player facingYaw)
-    // In Three.js: facing forward = (sin(yaw), cos(yaw)) in (X, Z)
-    const dirAngle = Math.atan2(Math.sin(playerYaw), Math.cos(playerYaw));
+    // Active player or car chevron
     ctx.save();
-    ctx.rotate(-dirAngle + Math.PI);
-    ctx.fillStyle = '#fbbf24';
-    ctx.strokeStyle = '#0b0f14';
+    ctx.rotate(-headingYaw + Math.PI);
+    ctx.fillStyle = isDriving ? '#ef4444' : '#fbbf24';
+    ctx.strokeStyle = isDriving ? '#ffffff' : '#0b0f14';
     ctx.lineWidth = 1.8;
     ctx.beginPath();
-    ctx.moveTo(0, -8);
-    ctx.lineTo(5.5, 6);
+    ctx.moveTo(0, isDriving ? -9 : -8);
+    ctx.lineTo(isDriving ? 6.2 : 5.5, 6);
     ctx.lineTo(0, 3);
-    ctx.lineTo(-5.5, 6);
+    ctx.lineTo(isDriving ? -6.2 : -5.5, 6);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
