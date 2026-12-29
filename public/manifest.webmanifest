@@ -1,0 +1,18 @@
+{
+  "name": "GTA Auraiya — 3D Open World",
+  "short_name": "GTA Auraiya",
+  "description": "3D open-world action exploration game set in Auraiya, Uttar Pradesh, India.",
+  "start_url": "/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0d1117",
+  "theme_color": "#f59e0b",
+  "icons": [
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
