@@ -80,6 +80,7 @@ export class UIManager {
               PAUSE
             </button>
           </div>
+          <div id="hud-perf" class="hud-perf hidden" aria-label="Performance diagnostics"></div>
           <div class="hud-wallet-card">
             <span class="hud-wallet-label">WALLET</span>
             <span id="hud-wallet" class="hud-wallet-value">₹ ${INITIAL_PLAYER_STATE.wallet.toLocaleString('en-IN')}</span>
@@ -179,6 +180,11 @@ export class UIManager {
               <label for="opt-fps">Show FPS Counter</label>
               <input id="opt-fps" type="checkbox" checked />
             </div>
+
+            <div class="setting-row setting-toggle">
+              <label for="opt-perfstats">Show Performance Stats</label>
+              <input id="opt-perfstats" type="checkbox" />
+            </div>
           </div>
 
           <div class="modal-footer">
@@ -239,6 +245,7 @@ export class UIManager {
     this.minimapCanvas = this.root.querySelector('#minimap-canvas');
     this.coordsEl = this.root.querySelector('#hud-coords');
     this.fpsEl = this.root.querySelector('#hud-fps');
+    this.perfEl = this.root.querySelector('#hud-perf');
     this.zoneEl = this.root.querySelector('#hud-zone');
     this.stateEl = this.root.querySelector('#hud-state');
     this.speedoEl = this.root.querySelector('#hud-speedo');
@@ -257,6 +264,7 @@ export class UIManager {
     this.fovVal = this.root.querySelector('#val-fov');
     this.invertCheck = this.root.querySelector('#opt-inverty');
     this.fpsCheck = this.root.querySelector('#opt-fps');
+    this.perfCheck = this.root.querySelector('#opt-perfstats');
   }
 
   bindEvents() {
@@ -305,6 +313,10 @@ export class UIManager {
 
     this.fpsCheck.addEventListener('change', () => {
       this.settings.set('showFps', this.fpsCheck.checked);
+    });
+
+    this.perfCheck.addEventListener('change', () => {
+      this.settings.set('showPerfStats', this.perfCheck.checked);
     });
 
     this.root.querySelector('#btn-reset-settings').addEventListener('click', () => {
@@ -372,6 +384,10 @@ export class UIManager {
     this.fpsCheck.checked = showFps;
     this.fpsEl.classList.toggle('hidden', !showFps);
 
+    const showPerf = Boolean(this.settings.get('showPerfStats'));
+    this.perfCheck.checked = showPerf;
+    this.perfEl.classList.toggle('hidden', !showPerf);
+
     const isTouchOn = this.settings.shouldShowTouchControls();
     this.touchToggleBtn.classList.toggle('is-active', isTouchOn);
     this.hudEl.classList.toggle('touch-enabled', isTouchOn);
@@ -405,28 +421,81 @@ export class UIManager {
     }
   }
 
-  updateHUD({ focusPos, focusYaw, cameraYaw, statusTag, fps, zoneName, interactable, vehicle, isDriving }) {
-    if (this.minimap) {
+  updateHUD({
+    focusPos,
+    focusYaw,
+    cameraYaw,
+    statusTag,
+    fps,
+    frameMs = 16.6,
+    physicsMs = 0,
+    renderMs = 0,
+    subSteps = 0,
+    renderStats = null,
+    presetLabel = 'LOW',
+    zoneName,
+    interactable,
+    vehicle,
+    isDriving,
+    updateMinimap = true,
+    updateStats = true,
+  }) {
+    if (updateMinimap && this.minimap) {
       this.minimap.render(focusPos, focusYaw, cameraYaw, vehicle, isDriving);
     }
-    this.coordsEl.textContent = formatCoordinates(focusPos.x, focusPos.z);
-    this.fpsEl.textContent = `${Math.round(fps)} FPS`;
-    this.zoneEl.textContent = zoneName;
-    this.stateEl.textContent = statusTag.toUpperCase();
 
-    if (isDriving && vehicle) {
-      this.speedoValEl.textContent = String(vehicle.getSpeedKmh());
-      this.speedoGearEl.textContent = vehicle.getGearLabel();
-      this.speedoCarEl.textContent = vehicle.name;
+    if (updateStats) {
+      const coords = formatCoordinates(focusPos.x, focusPos.z);
+      if (this._lastCoords !== coords) {
+        this._lastCoords = coords;
+        this.coordsEl.textContent = coords;
+      }
+      const fpsText = `${Math.round(fps)} FPS`;
+      if (this._lastFps !== fpsText) {
+        this._lastFps = fpsText;
+        this.fpsEl.textContent = fpsText;
+      }
+      if (renderStats && !this.perfEl.classList.contains('hidden')) {
+        this.perfEl.textContent =
+          `${presetLabel}  DPR ${renderStats.pixelRatio}  ${frameMs.toFixed(1)}ms\n` +
+          `Phys ${physicsMs.toFixed(2)}ms (${subSteps})  Rnd ${renderMs.toFixed(2)}ms\n` +
+          `Draws ${renderStats.calls}  Tris ${(renderStats.triangles / 1000).toFixed(1)}k`;
+      }
     }
 
-    this.mobileControls.setInteractHighlight(Boolean(interactable));
+    if (this._lastZone !== zoneName) {
+      this._lastZone = zoneName;
+      this.zoneEl.textContent = zoneName;
+    }
 
-    if (interactable) {
-      this.interactPrompt.classList.remove('hidden');
+    const upperState = statusTag.toUpperCase();
+    if (this._lastState !== upperState) {
+      this._lastState = upperState;
+      this.stateEl.textContent = upperState;
+    }
+
+    if (isDriving && vehicle) {
+      const spd = String(vehicle.getSpeedKmh());
+      if (this._lastSpd !== spd) {
+        this._lastSpd = spd;
+        this.speedoValEl.textContent = spd;
+      }
+      const gear = vehicle.getGearLabel();
+      if (this._lastGear !== gear) {
+        this._lastGear = gear;
+        this.speedoGearEl.textContent = gear;
+      }
+    }
+
+    const hasInteract = Boolean(interactable);
+    if (this._lastHasInteract !== hasInteract) {
+      this._lastHasInteract = hasInteract;
+      this.mobileControls.setInteractHighlight(hasInteract);
+      this.interactPrompt.classList.toggle('hidden', !hasInteract);
+    }
+    if (interactable && this._lastInteractLabel !== interactable.label) {
+      this._lastInteractLabel = interactable.label;
       this.interactLabel.textContent = interactable.label;
-    } else {
-      this.interactPrompt.classList.add('hidden');
     }
   }
 

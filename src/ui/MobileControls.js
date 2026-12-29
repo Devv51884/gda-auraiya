@@ -116,24 +116,37 @@ export class MobileControls {
 
   _bindHoldButton(btn, controlKey) {
     const activePointers = new Set();
+    const release = (pointerId) => {
+      if (pointerId === undefined || activePointers.delete(pointerId)) {
+        if (pointerId === undefined) activePointers.clear();
+        if (activePointers.size === 0) {
+          btn.classList.remove('is-active');
+          this.input.setDriveTouchControl(controlKey, false);
+        }
+      }
+    };
     const down = (e) => {
       e.preventDefault();
       e.stopPropagation();
       activePointers.add(e.pointerId);
-      btn.setPointerCapture?.(e.pointerId);
+      try {
+        btn.setPointerCapture?.(e.pointerId);
+      } catch {
+        // Non-fatal if browser refuses capture
+      }
       btn.classList.add('is-active');
       this.input.setDriveTouchControl(controlKey, true);
     };
-    const up = (e) => {
-      activePointers.delete(e.pointerId);
-      if (activePointers.size === 0) {
-        btn.classList.remove('is-active');
-        this.input.setDriveTouchControl(controlKey, false);
-      }
-    };
-    btn.addEventListener('pointerdown', down);
+    const up = (e) => release(e.pointerId);
+
+    btn.addEventListener('pointerdown', down, { passive: false });
     btn.addEventListener('pointerup', up);
     btn.addEventListener('pointercancel', up);
+    btn.addEventListener('lostpointercapture', up);
+    btn.addEventListener('contextmenu', (e) => e.preventDefault());
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+    window.addEventListener('blur', () => release(undefined));
   }
 
   bind() {

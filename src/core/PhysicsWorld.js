@@ -156,8 +156,8 @@ export class PhysicsWorld {
     };
   }
 
-  step(dt) {
-    this.world.timestep = Math.min(Math.max(dt, 1 / 120), 0.05);
+  step(fixedDt = 1 / 60) {
+    this.world.timestep = fixedDt;
     this.world.step();
   }
 }

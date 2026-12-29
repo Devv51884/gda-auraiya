@@ -85,52 +85,68 @@ export const VEHICLE_CONFIG = {
   name: 'UP 79 GT',
 };
 
+export const PHYSICS_CONFIG = {
+  fixedDt: 1 / 60,
+  maxFrameDt: 0.1, // Cap raw frame delta to prevent spiral-of-death after tab switch
+  maxSubSteps: 3,  // Allow up to 3 fixed steps at ~20 FPS for consistent driving speed
+};
+
 export const GRAPHICS_PRESETS = {
   low: {
     label: 'Low',
-    maxPixelRatio: 1.0,
+    maxPixelRatio: 0.9,
     shadowsEnabled: false,
-    shadowMapSize: 512,
-    fogDensity: 0.0052,
+    shadowMapSize: 0,
+    envEnabled: false,
+    fillLightEnabled: false,
+    shadowMoveThreshold: 999,
+    fogDensity: 0.0046,
     fov: 65,
-    antialias: false,
+    farPlane: 340,
   },
   medium: {
     label: 'Medium',
-    maxPixelRatio: 1.5,
+    maxPixelRatio: 1.25,
     shadowsEnabled: true,
-    shadowMapSize: 1024,
+    shadowMapSize: 512,
+    envEnabled: false,
+    fillLightEnabled: true,
+    shadowMoveThreshold: 2.5,
     fogDensity: 0.0038,
     fov: 62,
-    antialias: true,
+    farPlane: 440,
   },
   high: {
     label: 'High',
-    maxPixelRatio: 2.0,
+    maxPixelRatio: 1.75,
     shadowsEnabled: true,
-    shadowMapSize: 2048,
+    shadowMapSize: 1024,
+    envEnabled: true,
+    fillLightEnabled: true,
+    shadowMoveThreshold: 1.5,
     fogDensity: 0.0029,
     fov: 60,
-    antialias: true,
+    farPlane: 520,
   },
 };
 
 export const DEFAULT_SETTINGS = {
-  graphics: 'medium',
+  graphics: 'medium', // Overridden to 'low' on Android/mobile when no saved preference exists
   mouseSensitivity: 1.0,
   invertY: false,
   touchControls: 'auto', // 'auto' | 'on' | 'off'
   showFps: true,
+  showPerfStats: false,
   fov: 62,
 };
 
 export const STORAGE_KEYS = {
-  settings: 'gta_auraiya_settings_v1',
+  settings: 'gta_auraiya_settings_v2', // Bump once so Android devices receive LOW default
   save: 'gta_auraiya_save_v1',
 };
 
 export const INITIAL_PLAYER_STATE = {
   wallet: 1500,
   zone: 'Subhash Chowk',
-  milestone: 'Milestone 2',
+  milestone: 'Milestone 2 Perf',
 };

@@ -14,7 +14,9 @@ export class Vehicle {
     this.name = VEHICLE_CONFIG.name;
 
     this.position = new THREE.Vector3(spawn.x, spawn.y, spawn.z);
+    this.prevPosition = new THREE.Vector3(spawn.x, spawn.y, spawn.z);
     this.heading = spawn.heading ?? -Math.PI * 0.5;
+    this.prevHeading = this.heading;
     this.speed = 0; // m/s (+ forward, - reverse)
     this.steerAngle = 0; // rad (visual + steering angle, + turns left)
     this.wheelSpin = 0;
@@ -348,20 +350,43 @@ export class Vehicle {
   reset() {
     const { body, halfH } = this.controllerData;
     this.heading = this.spawn.heading ?? -Math.PI * 0.5;
+    this.prevHeading = this.heading;
     this.speed = 0;
     this.steerAngle = 0;
     this.bodyPitch = 0;
     this.bodyRoll = 0;
     this.position.set(this.spawn.x, this.spawn.y, this.spawn.z);
+    this.prevPosition.copy(this.position);
     const half = this.heading * 0.5;
     body.setTranslation({ x: this.spawn.x, y: this.spawn.y + halfH, z: this.spawn.z }, true);
     body.setRotation({ x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) }, true);
     this.syncMeshToPhysics();
   }
 
-  update(dt, driveInput) {
+  /**
+   * Fixed-timestep physics update (always called with constant fixedDt = 1/60).
+   */
+  update(fixedDt, driveInput) {
+    // Save previous physics state for smooth frame-rate-independent visual interpolation
+    this.prevPosition.copy(this.position);
+    this.prevHeading = this.heading;
+
     const { body, collider, controller, halfH } = this.controllerData;
     const prevSpeed = this.speed;
+
+    // Skip expensive Rapier sweep completely when car is empty and stopped
+    if (!this.isOccupied && Math.abs(this.speed) < 0.01) {
+      this.speed = 0;
+      this.isBraking = false;
+      this.isReversing = false;
+      const bodyBlend = Math.min(1, fixedDt * 8.5);
+      this.bodyPitch *= 1 - bodyBlend;
+      this.bodyRoll *= 1 - bodyBlend;
+      this.steerAngle *= 1 - bodyBlend;
+      this.brakeLightMat.emissiveIntensity = 0.25;
+      this.reverseLightMat.emissiveIntensity = 0.0;
+      return;
+    }
 
     const throttle = this.isOccupied ? driveInput.throttle : 0;
     const brakeOrRev = this.isOccupied ? driveInput.brakeOrReverse : 0;
@@ -372,85 +397,83 @@ export class Vehicle {
     this.isBraking = false;
     this.isReversing = false;
 
+    // Crisp priority: Handbrake > Reverse-only > Continuous GAS > Brake/Rev > Coast
     if (!this.isOccupied) {
-      // Gently coast to a stop when parked / empty
-      const decel = VEHICLE_CONFIG.brakeDecel * 0.65 * dt;
+      const decel = VEHICLE_CONFIG.brakeDecel * 0.65 * fixedDt;
       if (Math.abs(this.speed) <= decel) this.speed = 0;
       else this.speed -= Math.sign(this.speed) * decel;
     } else if (handbrake) {
       this.isBraking = true;
-      const decel = VEHICLE_CONFIG.handbrakeDecel * dt;
+      const decel = VEHICLE_CONFIG.handbrakeDecel * fixedDt;
       if (Math.abs(this.speed) <= decel) this.speed = 0;
       else this.speed -= Math.sign(this.speed) * decel;
     } else if (explicitRev && throttle === 0) {
       if (this.speed > 0.6) {
         this.isBraking = true;
-        this.speed = Math.max(0, this.speed - VEHICLE_CONFIG.brakeDecel * dt);
+        this.speed = Math.max(0, this.speed - VEHICLE_CONFIG.brakeDecel * fixedDt);
       } else {
         this.isReversing = true;
         this.speed = Math.max(
           -VEHICLE_CONFIG.maxReverseSpeed,
-          this.speed - VEHICLE_CONFIG.reverseAcceleration * dt
+          this.speed - VEHICLE_CONFIG.reverseAcceleration * fixedDt
         );
       }
-    } else if (throttle > 0 && brakeOrRev === 0) {
-      if (this.speed < -0.5) {
+    } else if (throttle > 0 && !explicitRev) {
+      if (this.speed < -0.4) {
         this.isBraking = true;
-        this.speed = Math.min(0, this.speed + VEHICLE_CONFIG.brakeDecel * dt);
+        this.speed = Math.min(0, this.speed + VEHICLE_CONFIG.brakeDecel * fixedDt);
       } else {
-        // Gentle torque curve tapers acceleration near top speed
         const ratio = Math.abs(this.speed) / VEHICLE_CONFIG.maxForwardSpeed;
         const accel = VEHICLE_CONFIG.acceleration * (1 - 0.35 * ratio);
-        this.speed = Math.min(VEHICLE_CONFIG.maxForwardSpeed, this.speed + accel * dt);
+        this.speed = Math.min(VEHICLE_CONFIG.maxForwardSpeed, this.speed + accel * fixedDt);
       }
     } else if (brakeOrRev > 0) {
       if (this.speed > 0.6) {
         this.isBraking = true;
-        this.speed = Math.max(0, this.speed - VEHICLE_CONFIG.brakeDecel * dt);
+        this.speed = Math.max(0, this.speed - VEHICLE_CONFIG.brakeDecel * fixedDt);
       } else {
         this.isReversing = true;
         this.speed = Math.max(
           -VEHICLE_CONFIG.maxReverseSpeed,
-          this.speed - VEHICLE_CONFIG.reverseAcceleration * dt
+          this.speed - VEHICLE_CONFIG.reverseAcceleration * fixedDt
         );
       }
     } else {
-      // Natural rolling resistance
-      const drag = VEHICLE_CONFIG.coastDrag * dt;
+      const drag = VEHICLE_CONFIG.coastDrag * fixedDt;
       if (Math.abs(this.speed) <= drag) this.speed = 0;
       else this.speed -= Math.sign(this.speed) * drag;
     }
 
-    // Speed-sensitive steering (full angle at low speed, calmer at highway speed)
+    // Smooth speed-sensitive steering
     const speedFactor = 1.0 - Math.min(Math.abs(this.speed) / VEHICLE_CONFIG.maxForwardSpeed, 1) * 0.42;
     const targetSteer = -steerInput * VEHICLE_CONFIG.maxSteerAngle * speedFactor;
-    this.steerAngle += (targetSteer - this.steerAngle) * Math.min(1, VEHICLE_CONFIG.steerSpeed * dt);
+    this.steerAngle += (targetSteer - this.steerAngle) * (1 - Math.exp(-VEHICLE_CONFIG.steerSpeed * fixedDt));
 
-    // Bicycle kinematics heading update (naturally reverses steering in reverse gear)
+    // Bicycle kinematics heading update
     if (Math.abs(this.speed) > 0.12) {
       const angularVel = (this.speed / VEHICLE_CONFIG.wheelbase) * Math.tan(this.steerAngle);
-      this.heading += angularVel * dt;
+      this.heading += angularVel * fixedDt;
     }
 
     const fwdX = Math.sin(this.heading);
     const fwdZ = Math.cos(this.heading);
-    const desiredX = fwdX * this.speed * dt;
-    const desiredZ = fwdZ * this.speed * dt;
-    const desired = { x: desiredX, y: -6.0 * dt, z: desiredZ };
+    const desiredX = fwdX * this.speed * fixedDt;
+    const desiredZ = fwdZ * this.speed * fixedDt;
+    const desired = { x: desiredX, y: -2.0 * fixedDt, z: desiredZ };
 
-    // Rotate chassis collider BEFORE solving sweep so cuboid faces walls accurately
+    // Rotate chassis collider BEFORE solving sweep so cuboid matches heading
     const halfYaw = this.heading * 0.5;
     body.setRotation({ x: 0, y: Math.sin(halfYaw), z: 0, w: Math.cos(halfYaw) }, true);
 
     controller.computeColliderMovement(collider, desired);
     const corrected = controller.computedMovement();
 
-    // Dampen speed cleanly if blocked by a building, median, roundabout, or guardrail
+    // Gently bleed off speed on solid impact (prevents harsh jitter)
     const desiredHoriz = Math.hypot(desiredX, desiredZ);
     const actualHoriz = Math.hypot(corrected.x, corrected.z);
     if (desiredHoriz > 0.005 && actualHoriz < desiredHoriz * 0.72) {
       const factor = actualHoriz / desiredHoriz;
-      this.speed *= Math.max(0, factor * 0.65);
+      this.speed *= Math.max(0, factor * 0.72);
     }
 
     const cur = body.translation();
@@ -459,39 +482,54 @@ export class Vehicle {
       y: Math.max(halfH + 0.01, cur.y + corrected.y),
       z: cur.z + corrected.z,
     };
-    body.setNextKinematicTranslation(nextPos);
+    // Single clean kinematic position write (no duplicate velocity kick)
     body.setTranslation(nextPos, true);
 
     this.position.set(nextPos.x, Math.max(0.02, nextPos.y - halfH), nextPos.z);
 
-    // Visual wheel spin + front steering
-    this.wheelSpin += (this.speed * dt) / VEHICLE_CONFIG.wheelRadius;
-    for (const p of this.frontWheelPivots) {
-      p.rotation.y = this.steerAngle;
-    }
-    for (const wm of this.wheelMeshes) {
-      wm.rotation.x = this.wheelSpin;
-    }
+    // Wheel spin accumulation
+    this.wheelSpin += (this.speed * fixedDt) / VEHICLE_CONFIG.wheelRadius;
 
-    // Subtle chassis pitch (squat/dive) & roll (corner lean)
-    const accelApprox = THREE.MathUtils.clamp((this.speed - prevSpeed) / Math.max(dt, 0.008), -20, 20);
-    const targetPitch = -accelApprox * 0.0032;
-    const targetRoll = -steerInput * Math.min(Math.abs(this.speed) / 14, 1) * 0.048 * Math.sign(this.speed || 1);
-    const bodyBlend = Math.min(1, dt * 8.5);
+    // Smooth chassis pitch (squat/dive) & roll (corner lean)
+    const accelApprox = THREE.MathUtils.clamp((this.speed - prevSpeed) / fixedDt, -16, 16);
+    const targetPitch = -accelApprox * 0.0028;
+    const targetRoll = -steerInput * Math.min(Math.abs(this.speed) / 14, 1) * 0.044 * Math.sign(this.speed || 1);
+    const bodyBlend = 1 - Math.exp(-8.5 * fixedDt);
     this.bodyPitch += (targetPitch - this.bodyPitch) * bodyBlend;
     this.bodyRoll += (targetRoll - this.bodyRoll) * bodyBlend;
 
     // Brake & reverse lights
-    this.brakeLightMat.emissiveIntensity = this.isBraking ? 2.4 : 0.35;
+    this.brakeLightMat.emissiveIntensity = this.isBraking ? 2.4 : 0.3;
     this.reverseLightMat.emissiveIntensity = this.speed < -0.25 ? 2.0 : 0.0;
+  }
 
-    this.syncMeshToPhysics();
+  /**
+   * Smoothly interpolate visual mesh between previous and current fixed-physics states.
+   */
+  syncVisual(alpha = 1) {
+    const a = THREE.MathUtils.clamp(alpha, 0, 1);
+    this.root.position.set(
+      this.prevPosition.x + (this.position.x - this.prevPosition.x) * a,
+      this.prevPosition.y + (this.position.y - this.prevPosition.y) * a,
+      this.prevPosition.z + (this.position.z - this.prevPosition.z) * a
+    );
+    let diff = this.heading - this.prevHeading;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    this.root.rotation.y = this.prevHeading + diff * a;
+
+    this.chassisGroup.rotation.x = this.bodyPitch;
+    this.chassisGroup.rotation.z = this.bodyRoll;
+
+    for (let i = 0; i < this.frontWheelPivots.length; i++) {
+      this.frontWheelPivots[i].rotation.y = this.steerAngle;
+    }
+    for (let i = 0; i < this.wheelMeshes.length; i++) {
+      this.wheelMeshes[i].rotation.x = this.wheelSpin;
+    }
   }
 
   syncMeshToPhysics() {
-    this.root.position.copy(this.position);
-    this.root.rotation.y = this.heading;
-    this.chassisGroup.rotation.x = this.bodyPitch;
-    this.chassisGroup.rotation.z = this.bodyRoll;
+    this.syncVisual(1);
   }
 }

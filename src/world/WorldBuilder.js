@@ -3,11 +3,8 @@ import { WORLD_BOUNDS } from '../config/constants.js';
 
 /**
  * Builds the starter playable Auraiya city sector centered on Subhash Chowk
- * and the NH-19 corridor, with matching Rapier physics colliders and minimap data.
- *
- * Note: This Milestone 1 layout provides an authentic-styled starter district
- * anchored at real Auraiya coordinates (26.4660°N, 79.5125°E). Live OpenStreetMap
- * road/building ingestion and progressive chunk streaming arrive in Milestone 4.
+ * and the NH-19 corridor, heavily batched with InstancedMesh and shared materials
+ * to slash WebGL draw calls (~600 -> ~80) for smooth Android Adreno 710 performance.
  */
 export class WorldBuilder {
   constructor(scene, physics, textureFactory) {
@@ -30,6 +27,78 @@ export class WorldBuilder {
       interactables: [],
     };
     this.signalTimer = 0;
+
+    // Collected instance transform batches flushed into InstancedMeshes at end of build()
+    this.batches = {
+      whiteStripes: [],
+      yellowStripes: [],
+      poleBodies: [],
+      poleArms: [],
+      lampHeads: [],
+      treeTrunks: [],
+      treeCanopyA: [],
+      treeCanopyB: [],
+      shrubs: [],
+      bollards: [],
+      medianCapsYellow: [],
+      medianCapsDark: [],
+      waterTanksDark: [],
+      waterTanksLight: [],
+      parapets: [],
+    };
+
+    // Shared reusable materials (cuts shader program recompiles & state switches)
+    this.sharedMats = {
+      whiteStripe: new THREE.MeshBasicMaterial({ color: '#e6e8ec' }),
+      yellowStripe: new THREE.MeshBasicMaterial({ color: '#eab308' }),
+      median: new THREE.MeshStandardMaterial({ color: '#9ca3af', roughness: 0.92 }),
+      curbDark: new THREE.MeshStandardMaterial({ color: '#1f2937', roughness: 0.88 }),
+      curbYellow: new THREE.MeshStandardMaterial({ color: '#d99b18', roughness: 0.8 }),
+      roof: new THREE.MeshStandardMaterial({ color: '#7a756c', roughness: 0.95 }),
+      parapet: new THREE.MeshStandardMaterial({ color: '#cbb99e', roughness: 0.92 }),
+      tankDark: new THREE.MeshStandardMaterial({ color: '#1f2937', roughness: 0.58 }),
+      tankLight: new THREE.MeshStandardMaterial({ color: '#d6d3cb', roughness: 0.58 }),
+      pole: new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.48, metalness: 0.6 }),
+      lamp: new THREE.MeshStandardMaterial({
+        color: '#fff4d6',
+        emissive: '#fbbf24',
+        emissiveIntensity: 0.45,
+        roughness: 0.2,
+      }),
+      trunk: new THREE.MeshStandardMaterial({ color: '#5c432c', roughness: 0.96 }),
+      leafA: new THREE.MeshStandardMaterial({ color: '#3b6d31', roughness: 0.88 }),
+      leafB: new THREE.MeshStandardMaterial({ color: '#4b823c', roughness: 0.86 }),
+      shrub: new THREE.MeshStandardMaterial({ color: '#386631', roughness: 0.92 }),
+      bollard: new THREE.MeshStandardMaterial({ color: '#f59e0b', roughness: 0.5, metalness: 0.3 }),
+    };
+
+    // Temporary matrix helpers used only during build()
+    this._dummy = new THREE.Object3D();
+    this._awningCache = new Map();
+    this.detailMeshes = []; // Optional decorative shadows toggled on LOW preset
+  }
+
+  _pushTransform(list, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) {
+    list.push({ x, y, z, rx, ry, rz, sx, sy, sz });
+  }
+
+  _flushBatch(list, geometry, material, { castShadow = false, receiveShadow = false } = {}) {
+    if (!list.length) return null;
+    const mesh = new THREE.InstancedMesh(geometry, material, list.length);
+    mesh.castShadow = castShadow;
+    mesh.receiveShadow = receiveShadow;
+    const d = this._dummy;
+    for (let i = 0; i < list.length; i++) {
+      const t = list[i];
+      d.position.set(t.x, t.y, t.z);
+      d.rotation.set(t.rx, t.ry, t.rz);
+      d.scale.set(t.sx, t.sy, t.sz);
+      d.updateMatrix();
+      mesh.setMatrixAt(i, d.matrix);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    this.root.add(mesh);
+    return mesh;
   }
 
   build() {
@@ -45,7 +114,45 @@ export class WorldBuilder {
     this.buildStreetProps();
     this.buildInteractables();
     this.buildPerimeterGuardrails();
+    this.flushAllInstances();
     return this.mapData;
+  }
+
+  flushAllInstances() {
+    const unitPlane = new THREE.PlaneGeometry(1, 1);
+    const unitBox = new THREE.BoxGeometry(1, 1, 1);
+
+    // Road dashes, edge lines & zebra stripes -> 2 draw calls total instead of ~160!
+    this._flushBatch(this.batches.whiteStripes, unitPlane, this.sharedMats.whiteStripe);
+    this._flushBatch(this.batches.yellowStripes, unitPlane, this.sharedMats.yellowStripe);
+
+    // Median end caps -> 2 draw calls instead of 32!
+    this._flushBatch(this.batches.medianCapsYellow, unitBox, this.sharedMats.curbYellow);
+    this._flushBatch(this.batches.medianCapsDark, unitBox, this.sharedMats.curbDark);
+
+    // Rooftop parapets & water tanks -> 3 draw calls instead of ~120!
+    this._flushBatch(this.batches.parapets, unitBox, this.sharedMats.parapet, { receiveShadow: true });
+    const tankGeo = new THREE.CylinderGeometry(0.68, 0.68, 1.3, 10);
+    this._flushBatch(this.batches.waterTanksDark, tankGeo, this.sharedMats.tankDark);
+    this._flushBatch(this.batches.waterTanksLight, tankGeo, this.sharedMats.tankLight);
+
+    // Streetlights -> 3 draw calls instead of 84!
+    const poleGeo = new THREE.CylinderGeometry(0.08, 0.14, 6.8, 7);
+    this._flushBatch(this.batches.poleBodies, poleGeo, this.sharedMats.pole);
+    this._flushBatch(this.batches.poleArms, unitBox, this.sharedMats.pole);
+    this._flushBatch(this.batches.lampHeads, unitBox, this.sharedMats.lamp);
+
+    // Trees -> 3 draw calls instead of ~140!
+    const trunkGeo = new THREE.CylinderGeometry(0.2, 0.32, 3.2, 6);
+    const puffGeo = new THREE.DodecahedronGeometry(1, 0); // Low-poly crisp shade canopy
+    this._flushBatch(this.batches.treeTrunks, trunkGeo, this.sharedMats.trunk, { castShadow: true });
+    this._flushBatch(this.batches.treeCanopyA, puffGeo, this.sharedMats.leafA, { castShadow: true });
+    this._flushBatch(this.batches.treeCanopyB, puffGeo, this.sharedMats.leafB, { castShadow: true });
+
+    // Roundabout shrubs & bollards -> 2 draw calls instead of 28!
+    this._flushBatch(this.batches.shrubs, puffGeo, this.sharedMats.shrub);
+    const bollardGeo = new THREE.CylinderGeometry(0.11, 0.13, 0.72, 7);
+    this._flushBatch(this.batches.bollards, bollardGeo, this.sharedMats.bollard);
   }
 
   buildGround() {
@@ -56,7 +163,6 @@ export class WorldBuilder {
     mesh.receiveShadow = true;
     this.root.add(mesh);
 
-    // Rapier ground plane
     this.physics.addGroundPlane(WORLD_BOUNDS.halfSize + 40);
   }
 
@@ -64,107 +170,60 @@ export class WorldBuilder {
     const y = WORLD_BOUNDS.roadElevation;
     const rx = orientation === 'EW' ? w / 10 : d / 10;
     const mat = this.tex.getAsphaltMaterial(1, Math.max(1, Math.round(rx)));
-    const geo = new THREE.PlaneGeometry(w, d);
-    const mesh = new THREE.Mesh(geo, mat);
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat);
     mesh.rotation.x = -Math.PI / 2;
     mesh.position.set(x, y, z);
     mesh.receiveShadow = true;
     this.root.add(mesh);
 
-    const stripeWhite = new THREE.MeshBasicMaterial({ color: '#e6e8ec' });
-    const stripeYellow = new THREE.MeshBasicMaterial({ color: '#eab308' });
-
     if (orientation === 'EW') {
-      // Edge lines
-      const edgeGeo = new THREE.PlaneGeometry(w, 0.22);
-      const e1 = new THREE.Mesh(edgeGeo, stripeWhite);
-      e1.rotation.x = -Math.PI / 2;
-      e1.position.set(x, y + 0.012, z - d * 0.5 + 0.65);
-      const e2 = e1.clone();
-      e2.position.z = z + d * 0.5 - 0.65;
-      this.root.add(e1, e2);
-
-      // Dashed lane dividers
-      const dashGeo = new THREE.PlaneGeometry(3.2, 0.18);
+      this._pushTransform(this.batches.whiteStripes, x, y + 0.014, z - d * 0.5 + 0.65, -Math.PI / 2, 0, 0, w, 0.22, 1);
+      this._pushTransform(this.batches.whiteStripes, x, y + 0.014, z + d * 0.5 - 0.65, -Math.PI / 2, 0, 0, w, 0.22, 1);
       for (let px = x - w * 0.5 + 4; px < x + w * 0.5 - 3; px += 7) {
         if (Math.abs(px) < 18 || Math.abs(px - 58) < 8 || Math.abs(px + 58) < 8) continue;
         if (hasMedian) {
-          const dN = new THREE.Mesh(dashGeo, stripeWhite);
-          dN.rotation.x = -Math.PI / 2;
-          dN.position.set(px, y + 0.012, z - d * 0.25);
-          const dS = dN.clone();
-          dS.position.z = z + d * 0.25;
-          this.root.add(dN, dS);
+          this._pushTransform(this.batches.whiteStripes, px, y + 0.014, z - d * 0.25, -Math.PI / 2, 0, 0, 3.2, 0.18, 1);
+          this._pushTransform(this.batches.whiteStripes, px, y + 0.014, z + d * 0.25, -Math.PI / 2, 0, 0, 3.2, 0.18, 1);
         } else {
-          const dc = new THREE.Mesh(dashGeo, stripeYellow);
-          dc.rotation.x = -Math.PI / 2;
-          dc.position.set(px, y + 0.012, z);
-          this.root.add(dc);
+          this._pushTransform(this.batches.yellowStripes, px, y + 0.014, z, -Math.PI / 2, 0, 0, 3.2, 0.18, 1);
         }
       }
     } else {
-      const edgeGeo = new THREE.PlaneGeometry(0.22, d);
-      const e1 = new THREE.Mesh(edgeGeo, stripeWhite);
-      e1.rotation.x = -Math.PI / 2;
-      e1.position.set(x - w * 0.5 + 0.65, y + 0.012, z);
-      const e2 = e1.clone();
-      e2.position.x = x + w * 0.5 - 0.65;
-      this.root.add(e1, e2);
-
-      const dashGeo = new THREE.PlaneGeometry(0.18, 3.2);
+      this._pushTransform(this.batches.whiteStripes, x - w * 0.5 + 0.65, y + 0.014, z, -Math.PI / 2, 0, 0, 0.22, d, 1);
+      this._pushTransform(this.batches.whiteStripes, x + w * 0.5 - 0.65, y + 0.014, z, -Math.PI / 2, 0, 0, 0.22, d, 1);
+      const list = hasMedian ? this.batches.whiteStripes : this.batches.yellowStripes;
       for (let pz = z - d * 0.5 + 4; pz < z + d * 0.5 - 3; pz += 7) {
         if (Math.abs(pz) < 18 || Math.abs(pz - 54) < 8 || Math.abs(pz + 54) < 8) continue;
-        const dc = new THREE.Mesh(dashGeo, hasMedian ? stripeWhite : stripeYellow);
-        dc.rotation.x = -Math.PI / 2;
-        dc.position.set(x, y + 0.012, pz);
-        this.root.add(dc);
+        this._pushTransform(list, x, y + 0.014, pz, -Math.PI / 2, 0, 0, 0.18, 3.2, 1);
       }
     }
 
     this.mapData.roads.push({ x, z, w, d, label });
-    if (label) {
-      this.mapData.labels.push({ x, z, text: label });
-    }
+    if (label) this.mapData.labels.push({ x, z, text: label });
   }
 
   _addZebraCrossing(cx, cz, orientation, span) {
-    const mat = new THREE.MeshBasicMaterial({ color: '#eceef2' });
     const count = Math.floor(span / 1.55);
     const start = -((count - 1) * 1.55) / 2;
     for (let i = 0; i < count; i++) {
       const offset = start + i * 1.55;
-      const stripe = new THREE.Mesh(
-        new THREE.PlaneGeometry(orientation === 'EW' ? 3.2 : 0.72, orientation === 'EW' ? 0.72 : 3.2),
-        mat
-      );
-      stripe.rotation.x = -Math.PI / 2;
       if (orientation === 'EW') {
-        stripe.position.set(cx, 0.038, cz + offset);
+        this._pushTransform(this.batches.whiteStripes, cx, 0.038, cz + offset, -Math.PI / 2, 0, 0, 3.2, 0.72, 1);
       } else {
-        stripe.position.set(cx + offset, 0.038, cz);
+        this._pushTransform(this.batches.whiteStripes, cx + offset, 0.038, cz, -Math.PI / 2, 0, 0, 0.72, 3.2, 1);
       }
-      this.root.add(stripe);
     }
   }
 
   buildRoadNetwork() {
     const full = WORLD_BOUNDS.halfSize * 2 - 4;
 
-    // Primary NH-19 4-lane East-West highway corridor
     this._addRoadSegment({ x: 0, z: 0, w: full, d: 18, orientation: 'EW', hasMedian: true, label: 'NH-19 CORRIDOR' });
-    // Dibiyapur / Station Road (North-South arterial)
     this._addRoadSegment({ x: 0, z: 0, w: 14, d: full, orientation: 'NS', hasMedian: false, label: 'DIBIYAPUR RD' });
-
-    // Secondary Market Loop streets
     this._addRoadSegment({ x: 0, z: -54, w: 132, d: 10, orientation: 'EW', label: 'SADAR BAZAAR' });
     this._addRoadSegment({ x: 0, z: 54, w: 132, d: 10, orientation: 'EW', label: 'STATION ROAD' });
     this._addRoadSegment({ x: -58, z: 0, w: 10, d: 118, orientation: 'NS' });
     this._addRoadSegment({ x: 58, z: 0, w: 10, d: 118, orientation: 'NS' });
-
-    // NH-19 central concrete median dividers (leaving intersection openings)
-    const medianMat = new THREE.MeshStandardMaterial({ color: '#9ca3af', roughness: 0.9 });
-    const curbStripeMat = new THREE.MeshStandardMaterial({ color: '#1f2937', roughness: 0.85 });
-    const yellowStripeMat = new THREE.MeshStandardMaterial({ color: '#d99b18', roughness: 0.78 });
 
     const medianSpans = [
       { x1: -152, x2: -66 },
@@ -175,26 +234,19 @@ export class WorldBuilder {
     for (const seg of medianSpans) {
       const len = seg.x2 - seg.x1;
       const cx = (seg.x1 + seg.x2) * 0.5;
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(len, 0.34, 1.35), medianMat);
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(len, 0.34, 1.35), this.sharedMats.median);
       mesh.position.set(cx, 0.17, 0);
-      mesh.castShadow = true;
       mesh.receiveShadow = true;
       this.root.add(mesh);
       this.physics.addStaticBox({ x: cx, y: 0.17, z: 0, w: len, h: 0.34, d: 1.35 });
 
-      // Alternating yellow/black painted curb blocks along the median ends
       for (let i = 0; i < 4; i++) {
         const capX = i < 2 ? seg.x1 + 1.2 + i * 1.4 : seg.x2 - 1.2 - (i - 2) * 1.4;
-        const cap = new THREE.Mesh(
-          new THREE.BoxGeometry(1.1, 0.36, 1.4),
-          i % 2 === 0 ? yellowStripeMat : curbStripeMat
-        );
-        cap.position.set(capX, 0.18, 0);
-        this.root.add(cap);
+        const list = i % 2 === 0 ? this.batches.medianCapsYellow : this.batches.medianCapsDark;
+        this._pushTransform(list, capX, 0.18, 0, 0, 0, 0, 1.1, 0.36, 1.4);
       }
     }
 
-    // Zebra crossings framing Subhash Chowk
     this._addZebraCrossing(-20, 0, 'EW', 15.5);
     this._addZebraCrossing(20, 0, 'EW', 15.5);
     this._addZebraCrossing(0, -20, 'NS', 11.5);
@@ -202,9 +254,8 @@ export class WorldBuilder {
   }
 
   buildSubhashChowk() {
-    // Wide circular roundabout asphalt apron
     const apron = new THREE.Mesh(
-      new THREE.CircleGeometry(17.5, 48),
+      new THREE.CircleGeometry(17.5, 36),
       this.tex.getAsphaltMaterial(2, 2)
     );
     apron.rotation.x = -Math.PI / 2;
@@ -212,35 +263,31 @@ export class WorldBuilder {
     apron.receiveShadow = true;
     this.root.add(apron);
 
-    // Outer painted ring marking
     const ring = new THREE.Mesh(
-      new THREE.RingGeometry(11.4, 11.75, 48),
-      new THREE.MeshBasicMaterial({ color: '#f3f4f6' })
+      new THREE.RingGeometry(11.4, 11.75, 36),
+      this.sharedMats.whiteStripe
     );
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = 0.04;
     this.root.add(ring);
 
-    // Raised stone roundabout island
-    const islandGeo = new THREE.CylinderGeometry(7.2, 7.6, 0.48, 32);
-    const islandMat = new THREE.MeshStandardMaterial({ color: '#c4bcae', roughness: 0.88 });
-    const island = new THREE.Mesh(islandGeo, islandMat);
+    const island = new THREE.Mesh(
+      new THREE.CylinderGeometry(7.2, 7.6, 0.48, 24),
+      new THREE.MeshStandardMaterial({ color: '#c4bcae', roughness: 0.88 })
+    );
     island.position.y = 0.24;
-    island.castShadow = true;
     island.receiveShadow = true;
     this.root.add(island);
     this.physics.addStaticCylinder({ x: 0, y: 0.24, z: 0, radius: 7.4, height: 0.48 });
 
-    // Lawn bed inside roundabout
     const lawn = new THREE.Mesh(
-      new THREE.CylinderGeometry(6.3, 6.4, 0.56, 32),
+      new THREE.CylinderGeometry(6.3, 6.4, 0.56, 24),
       new THREE.MeshStandardMaterial({ color: '#4d7c3f', roughness: 0.96 })
     );
     lawn.position.y = 0.28;
     lawn.receiveShadow = true;
     this.root.add(lawn);
 
-    // Warm sandstone stepped pedestal monument (inspired by UP civic chowks)
     const sandstone = new THREE.MeshStandardMaterial({ color: '#c98863', roughness: 0.82 });
     const marble = new THREE.MeshStandardMaterial({ color: '#ece7dc', roughness: 0.55 });
     const bronze = new THREE.MeshStandardMaterial({ color: '#3b3329', roughness: 0.4, metalness: 0.65 });
@@ -248,46 +295,29 @@ export class WorldBuilder {
     const step1 = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.5, 0.55, 8), sandstone);
     step1.position.y = 0.82;
     step1.castShadow = true;
-    step1.receiveShadow = true;
     const step2 = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 2.2, 2.3, 8), marble);
     step2.position.y = 2.15;
     step2.castShadow = true;
-    step2.receiveShadow = true;
     const cap = new THREE.Mesh(new THREE.CylinderGeometry(2.25, 2.0, 0.32, 8), sandstone);
     cap.position.y = 3.45;
-    cap.castShadow = true;
-    const obelisk = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.22, 3.8, 12), bronze);
+    const obelisk = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.22, 3.8, 10), bronze);
     obelisk.position.y = 5.5;
-    obelisk.castShadow = true;
     const finial = new THREE.Mesh(
       new THREE.OctahedronGeometry(0.45, 0),
       new THREE.MeshStandardMaterial({ color: '#f59e0b', roughness: 0.3, metalness: 0.75 })
     );
     finial.position.y = 7.55;
-    finial.castShadow = true;
-
     this.root.add(step1, step2, cap, obelisk, finial);
     this.physics.addStaticCylinder({ x: 0, y: 2.0, z: 0, radius: 3.3, height: 3.6 });
 
-    // Low ornamental hedge ring shrubs
-    const hedgeMat = new THREE.MeshStandardMaterial({ color: '#386631', roughness: 0.92 });
     for (let i = 0; i < 12; i++) {
       const a = (i / 12) * Math.PI * 2;
-      const shrub = new THREE.Mesh(new THREE.DodecahedronGeometry(0.65, 1), hedgeMat);
-      shrub.position.set(Math.cos(a) * 5.0, 0.88, Math.sin(a) * 5.0);
-      shrub.scale.set(1.2, 0.75, 1.2);
-      shrub.castShadow = true;
-      this.root.add(shrub);
+      this._pushTransform(this.batches.shrubs, Math.cos(a) * 5.0, 0.88, Math.sin(a) * 5.0, 0, a, 0, 0.78, 0.5, 0.78);
     }
 
-    // Small saffron/gold plaza ring bollards around island perimeter
-    const bollardMat = new THREE.MeshStandardMaterial({ color: '#f59e0b', roughness: 0.5, metalness: 0.3 });
     for (let i = 0; i < 16; i++) {
       const a = (i / 16) * Math.PI * 2;
-      const b = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.72, 8), bollardMat);
-      b.position.set(Math.cos(a) * 7.1, 0.82, Math.sin(a) * 7.1);
-      b.castShadow = true;
-      this.root.add(b);
+      this._pushTransform(this.batches.bollards, Math.cos(a) * 7.1, 0.82, Math.sin(a) * 7.1);
     }
 
     this.mapData.labels.push({ x: 0, z: 0, text: 'SUBHASH CHOWK', primary: true });
@@ -296,12 +326,10 @@ export class WorldBuilder {
   buildSidewalksAndBlocks() {
     const h = WORLD_BOUNDS.sidewalkHeight;
     const blocks = [
-      // Four primary inner city blocks around Subhash Chowk
       { x: -30, z: -30, w: 46, d: 38 },
       { x: 30, z: -30, w: 46, d: 38 },
       { x: -30, z: 30, w: 46, d: 38 },
       { x: 30, z: 30, w: 46, d: 38 },
-      // Outer pads flanking NH-19
       { x: -94, z: -34, w: 58, d: 44 },
       { x: 94, z: -34, w: 58, d: 44 },
       { x: -94, z: 34, w: 58, d: 44 },
@@ -314,9 +342,15 @@ export class WorldBuilder {
       mesh.position.set(blk.x, h * 0.5, blk.z);
       mesh.receiveShadow = true;
       this.root.add(mesh);
-      // Sidewalk collider allows autostep up/down cleanly
       this.physics.addStaticBox({ x: blk.x, y: h * 0.5, z: blk.z, w: blk.w, h, d: blk.d });
     }
+  }
+
+  _getAwningMat(color) {
+    if (!this._awningCache.has(color)) {
+      this._awningCache.set(color, new THREE.MeshStandardMaterial({ color, roughness: 0.65, metalness: 0.12 }));
+    }
+    return this._awningCache.get(color);
   }
 
   _addBuilding(cfg) {
@@ -329,47 +363,32 @@ export class WorldBuilder {
       awningColor = null,
       roofTank = true,
       seed = 1,
-      facing = 'S', // 'N' | 'S' | 'E' | 'W'
+      facing = 'S',
     } = cfg;
 
     const base = WORLD_BOUNDS.sidewalkHeight;
-    const group = new THREE.Group();
-    group.position.set(x, base, z);
-
     const facadeMat = this.tex.getFacadeMaterial(color, floors, hasShop, seed);
-    const roofMat = new THREE.MeshStandardMaterial({ color: '#7a756c', roughness: 0.94 });
-    const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), [
-      facadeMat, facadeMat, roofMat, roofMat, facadeMat, facadeMat,
-    ]);
-    body.position.y = h * 0.5;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), facadeMat);
+    body.position.set(x, base + h * 0.5, z);
     body.castShadow = true;
     body.receiveShadow = true;
-    group.add(body);
+    this.root.add(body);
 
-    // Rooftop parapet wall for authentic North Indian skyline
-    const parapetMat = new THREE.MeshStandardMaterial({ color: '#cbb99e', roughness: 0.9 });
+    // Instanced rooftop parapet walls
     const pH = 0.85;
     const pT = 0.35;
-    const pN = new THREE.Mesh(new THREE.BoxGeometry(w, pH, pT), parapetMat);
-    pN.position.set(0, h + pH * 0.5, -d * 0.5 + pT * 0.5);
-    const pS = pN.clone(); pS.position.z = d * 0.5 - pT * 0.5;
-    const pE = new THREE.Mesh(new THREE.BoxGeometry(pT, pH, d), parapetMat);
-    pE.position.set(w * 0.5 - pT * 0.5, h + pH * 0.5, 0);
-    const pW = pE.clone(); pW.position.x = -w * 0.5 + pT * 0.5;
-    group.add(pN, pS, pE, pW);
+    const py = base + h + pH * 0.5;
+    this._pushTransform(this.batches.parapets, x, py, z - d * 0.5 + pT * 0.5, 0, 0, 0, w, pH, pT);
+    this._pushTransform(this.batches.parapets, x, py, z + d * 0.5 - pT * 0.5, 0, 0, 0, w, pH, pT);
+    this._pushTransform(this.batches.parapets, x + w * 0.5 - pT * 0.5, py, z, 0, 0, 0, pT, pH, d);
+    this._pushTransform(this.batches.parapets, x - w * 0.5 + pT * 0.5, py, z, 0, 0, 0, pT, pH, d);
 
-    // Classic Indian overhead plastic water tank (black or cream cylinder)
+    // Instanced rooftop water tank
     if (roofTank) {
-      const tank = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.68, 0.68, 1.3, 12),
-        new THREE.MeshStandardMaterial({ color: seed % 2 === 0 ? '#1f2937' : '#d6d3cb', roughness: 0.55 })
-      );
-      tank.position.set((seed % 2 === 0 ? 1 : -1) * (w * 0.25), h + 0.65, -d * 0.18);
-      tank.castShadow = true;
-      group.add(tank);
+      const list = seed % 2 === 0 ? this.batches.waterTanksDark : this.batches.waterTanksLight;
+      this._pushTransform(list, x + (seed % 2 === 0 ? 1 : -1) * (w * 0.25), base + h + 0.65, z - d * 0.18);
     }
 
-    // Optional storefront signboard & corrugated awning
     if (sign || awningColor) {
       const faceOffsetZ = facing === 'S' ? d * 0.5 : -d * 0.5;
       const faceOffsetX = facing === 'E' ? w * 0.5 : -w * 0.5;
@@ -381,42 +400,36 @@ export class WorldBuilder {
         const sMat = this.tex.getSignboardMaterial(sign.title, sign.sub, sign.bg, sign.fg);
         const sMesh = new THREE.Mesh(new THREE.BoxGeometry(sW, 1.55, 0.22), sMat);
         if (isNS) {
-          sMesh.position.set(0, 3.85, faceOffsetZ + dirSign * 0.18);
+          sMesh.position.set(x, base + 3.85, z + faceOffsetZ + dirSign * 0.18);
           if (facing === 'N') sMesh.rotation.y = Math.PI;
         } else {
-          sMesh.position.set(faceOffsetX + dirSign * 0.18, 3.85, 0);
+          sMesh.position.set(x + faceOffsetX + dirSign * 0.18, base + 3.85, z);
           sMesh.rotation.y = facing === 'E' ? Math.PI / 2 : -Math.PI / 2;
         }
-        group.add(sMesh);
+        this.root.add(sMesh);
       }
 
       if (awningColor) {
         const aW = (isNS ? w : d) * 0.86;
-        const awn = new THREE.Mesh(
-          new THREE.BoxGeometry(aW, 0.14, 1.9),
-          new THREE.MeshStandardMaterial({ color: awningColor, roughness: 0.62, metalness: 0.15 })
-        );
+        const awn = new THREE.Mesh(new THREE.BoxGeometry(aW, 0.14, 1.9), this._getAwningMat(awningColor));
         if (isNS) {
-          awn.position.set(0, 2.95, faceOffsetZ + dirSign * 0.88);
+          awn.position.set(x, base + 2.95, z + faceOffsetZ + dirSign * 0.88);
           awn.rotation.x = dirSign * 0.26;
         } else {
           awn.rotation.y = facing === 'E' ? Math.PI / 2 : -Math.PI / 2;
-          awn.position.set(faceOffsetX + dirSign * 0.88, 2.95, 0);
+          awn.position.set(x + faceOffsetX + dirSign * 0.88, base + 2.95, z);
           awn.rotation.z = -dirSign * 0.26;
         }
-        awn.castShadow = true;
-        group.add(awn);
+        this.root.add(awn);
       }
     }
 
-    this.root.add(group);
     this.physics.addStaticBox({ x, y: base + h * 0.5, z, w, h, d });
     this.mapData.buildings.push({ x, z, w, d });
   }
 
   buildBuildings() {
     const buildings = [
-      // NE Block — Sadar Bazaar facing NH-19 & Dibiyapur Rd
       { x: 22, z: -21, w: 14, d: 12, h: 11.2, color: '#e3cca8', floors: 3, facing: 'S', awningColor: '#b45309', seed: 1,
         sign: { title: 'AURAIYA SWEETS', sub: 'PURE DESI GHEE • EST 1984', bg: '#8f1d22' } },
       { x: 39, z: -21, w: 14, d: 12, h: 9.0, color: '#c9d6d8', floors: 2, facing: 'S', awningColor: '#0f766e', seed: 2,
@@ -426,7 +439,6 @@ export class WorldBuilder {
       { x: 40, z: -38, w: 15, d: 12, h: 10.6, color: '#dfd3be', floors: 3, facing: 'N', seed: 4,
         sign: { title: 'DIGITAL SEVA', sub: 'ONLINE & PRINT CENTER', bg: '#264653' } },
 
-      // NW Block — Main Chowk Plaza
       { x: -23, z: -21, w: 15, d: 12, h: 11.8, color: '#e1c29b', floors: 3, facing: 'S', awningColor: '#9a3412', seed: 5,
         sign: { title: 'GUPTA TEXTILES', sub: 'SAREE & MENSWEAR', bg: '#6d2e46' } },
       { x: -41, z: -21, w: 13, d: 12, h: 8.6, color: '#cbd5e1', floors: 2, facing: 'S', awningColor: '#374151', seed: 6,
@@ -435,7 +447,6 @@ export class WorldBuilder {
         sign: { title: 'NATIONAL BOOKS', sub: 'STATIONERY & EXAMS', bg: '#3f3f46' } },
       { x: -41, z: -38, w: 13, d: 12, h: 10.2, color: '#e6cfc3', floors: 3, facing: 'N', seed: 8 },
 
-      // SE Block — Station Road Commercial
       { x: 24, z: 22, w: 14, d: 11, h: 10.5, color: '#d9d0be', floors: 3, facing: 'N', awningColor: '#b91c1c', seed: 9,
         sign: { title: 'CHAI POINT', sub: 'KULLAD CHAI & SAMOSA', bg: '#78350f' } },
       { x: 41, z: 22, w: 13, d: 11, h: 12.6, color: '#c4cdd6', floors: 3, facing: 'N', awningColor: '#0369a1', seed: 10,
@@ -444,14 +455,12 @@ export class WorldBuilder {
         sign: { title: 'CITY BAKERY', sub: 'FRESH CAKES & SNACKS', bg: '#7c2d12' } },
       { x: 41, z: 39, w: 13, d: 11, h: 13.0, color: '#dfcfb7', floors: 4, facing: 'S', seed: 12 },
 
-      // SW Block — Kisan Market
       { x: -23, z: 22, w: 15, d: 12, h: 11.4, color: '#d6baa0', floors: 3, facing: 'N', awningColor: '#15803d', seed: 13,
         sign: { title: 'KISAN HARDWARE', sub: 'TOOLS & BUILDING SUPPLY', bg: '#14532d' } },
       { x: -41, z: 22, w: 13, d: 12, h: 9.4, color: '#e5d8c5', floors: 2, facing: 'N', seed: 14 },
       { x: -23, z: 39, w: 14, d: 12, h: 12.2, color: '#cfd6dc', floors: 3, facing: 'E', seed: 15 },
       { x: -41, z: 39, w: 14, d: 12, h: 8.8, color: '#e2ccb4', floors: 2, facing: 'S', seed: 16 },
 
-      // Outer NH-19 flanking skyline buildings
       { x: 82, z: -26, w: 18, d: 15, h: 14.0, color: '#dfd2bc', floors: 4, facing: 'S', seed: 17,
         sign: { title: 'NH-19 PLAZA', sub: 'HIGHWAY COMMERCIAL HUB', bg: '#0f5c4d' } },
       { x: 108, z: -28, w: 16, d: 14, h: 10.5, color: '#c9b49d', floors: 3, facing: 'S', seed: 18 },
@@ -482,25 +491,21 @@ export class WorldBuilder {
 
       const span = 19.6;
       const postH = 7.4;
-      const leftPost = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, postH, 10), steelMat);
+      const leftPost = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, postH, 8), steelMat);
       leftPost.position.set(-span * 0.5, postH * 0.5, 0);
-      leftPost.castShadow = true;
       const rightPost = leftPost.clone();
       rightPost.position.x = span * 0.5;
-
       const beam = new THREE.Mesh(new THREE.BoxGeometry(span + 0.6, 0.42, 0.42), steelMat);
       beam.position.set(0, postH - 0.4, 0);
-      beam.castShadow = true;
-
-      const boardMat = this.tex.getHighwayGantryMaterial(c.left, c.right, c.title);
-      const board = new THREE.Mesh(new THREE.BoxGeometry(12.2, 2.75, 0.22), boardMat);
+      const board = new THREE.Mesh(
+        new THREE.BoxGeometry(12.2, 2.75, 0.22),
+        this.tex.getHighwayGantryMaterial(c.left, c.right, c.title)
+      );
       board.position.set(0, postH - 0.9, 0.25);
-      board.castShadow = true;
 
       group.add(leftPost, rightPost, beam, board);
       this.root.add(group);
 
-      // Post colliders (convert rotated x offsets)
       const zOff = span * 0.5;
       this.physics.addStaticCylinder({ x: c.x, y: postH * 0.5, z: c.z - zOff, radius: 0.3, height: postH });
       this.physics.addStaticCylinder({ x: c.x, y: postH * 0.5, z: c.z + zOff, radius: 0.3, height: postH });
@@ -508,39 +513,18 @@ export class WorldBuilder {
   }
 
   buildStreetlights() {
-    const poleMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.45, metalness: 0.65 });
-    const lampMat = new THREE.MeshStandardMaterial({
-      color: '#fff4d6',
-      emissive: '#fbbf24',
-      emissiveIntensity: 0.45,
-      roughness: 0.2,
-    });
-
     const addPole = (x, z, armDirX = 0, armDirZ = 0) => {
       const h = 6.8;
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.14, h, 8), poleMat);
-      pole.position.set(x, h * 0.5, z);
-      pole.castShadow = true;
-      this.root.add(pole);
-
-      const arm = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.09, 0.09), poleMat);
-      arm.position.set(x + armDirX * 0.75, h - 0.2, z + armDirZ * 0.75);
-      if (Math.abs(armDirZ) > 0) arm.rotation.y = Math.PI / 2;
-      this.root.add(arm);
-
-      const head = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.14, 0.32), lampMat);
-      head.position.set(x + armDirX * 1.45, h - 0.3, z + armDirZ * 1.45);
-      this.root.add(head);
-
+      this._pushTransform(this.batches.poleBodies, x, h * 0.5, z);
+      this._pushTransform(this.batches.poleArms, x + armDirX * 0.75, h - 0.2, z + armDirZ * 0.75, 0, Math.abs(armDirZ) > 0 ? Math.PI / 2 : 0, 0, 1.6, 0.09, 0.09);
+      this._pushTransform(this.batches.lampHeads, x + armDirX * 1.45, h - 0.3, z + armDirZ * 1.45, 0, 0, 0, 0.55, 0.14, 0.32);
       this.physics.addStaticCylinder({ x, y: 2.0, z, radius: 0.16, height: 4.0 });
     };
 
-    // Along NH-19 sidewalks
     for (const px of [-102, -74, -44, -22, 22, 44, 74, 102]) {
       addPole(px, -10.1, 0, 1);
       addPole(px, 10.1, 0, -1);
     }
-    // Along Dibiyapur / Station Rd
     for (const pz of [-82, -62, -32, 32, 62, 82]) {
       addPole(-8.2, pz, 1, 0);
       addPole(8.2, pz, -1, 0);
@@ -548,8 +532,17 @@ export class WorldBuilder {
   }
 
   buildTrafficSignals() {
-    const poleMat = new THREE.MeshStandardMaterial({ color: '#1f2937', roughness: 0.5, metalness: 0.6 });
-    const housingMat = new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.6 });
+    const mastGeo = new THREE.CylinderGeometry(0.1, 0.14, 5.1, 7);
+    const housingGeo = new THREE.BoxGeometry(0.42, 1.15, 0.34);
+    const bulbGeo = new THREE.CircleGeometry(0.12, 8);
+    const housingMat = new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.65 });
+
+    // Share 2 phase material triplets instead of 4 separate sets
+    const phaseMats = [0, 1].map(() => ({
+      redMat: new THREE.MeshStandardMaterial({ color: '#450a0a', emissive: '#ef4444', emissiveIntensity: 0.1 }),
+      amberMat: new THREE.MeshStandardMaterial({ color: '#451a03', emissive: '#f59e0b', emissiveIntensity: 0.1 }),
+      greenMat: new THREE.MeshStandardMaterial({ color: '#052e16', emissive: '#22c55e', emissiveIntensity: 0.1 }),
+    }));
 
     const placements = [
       { x: 11.2, z: 11.2, ry: 0, phase: 0 },
@@ -562,70 +555,35 @@ export class WorldBuilder {
       const g = new THREE.Group();
       g.position.set(p.x, WORLD_BOUNDS.sidewalkHeight, p.z);
       g.rotation.y = p.ry;
+      const pm = phaseMats[p.phase];
 
-      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.14, 5.1, 8), poleMat);
+      const mast = new THREE.Mesh(mastGeo, this.sharedMats.curbDark);
       mast.position.y = 2.55;
-      mast.castShadow = true;
-      const box = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.15, 0.34), housingMat);
+      const box = new THREE.Mesh(housingGeo, housingMat);
       box.position.set(0, 4.9, 0.18);
-      g.add(mast, box);
-
-      const redMat = new THREE.MeshStandardMaterial({ color: '#450a0a', emissive: '#ef4444', emissiveIntensity: 0.1 });
-      const amberMat = new THREE.MeshStandardMaterial({ color: '#451a03', emissive: '#f59e0b', emissiveIntensity: 0.1 });
-      const greenMat = new THREE.MeshStandardMaterial({ color: '#052e16', emissive: '#22c55e', emissiveIntensity: 0.1 });
-
-      const bulbGeo = new THREE.CircleGeometry(0.12, 12);
-      const rBulb = new THREE.Mesh(bulbGeo, redMat);
+      const rBulb = new THREE.Mesh(bulbGeo, pm.redMat);
       rBulb.position.set(0, 5.24, 0.36);
-      const aBulb = new THREE.Mesh(bulbGeo, amberMat);
+      const aBulb = new THREE.Mesh(bulbGeo, pm.amberMat);
       aBulb.position.set(0, 4.9, 0.36);
-      const gBulb = new THREE.Mesh(bulbGeo, greenMat);
+      const gBulb = new THREE.Mesh(bulbGeo, pm.greenMat);
       gBulb.position.set(0, 4.56, 0.36);
-      g.add(rBulb, aBulb, gBulb);
+      g.add(mast, box, rBulb, aBulb, gBulb);
 
       this.root.add(g);
       this.physics.addStaticCylinder({ x: p.x, y: 2.0, z: p.z, radius: 0.16, height: 4.0 });
-      this.trafficLights.push({ redMat, amberMat, greenMat, phase: p.phase });
     }
+
+    this.trafficLights = phaseMats.map((m, phase) => ({ ...m, phase }));
   }
 
   _addTree(x, z, scale = 1.0) {
-    const trunkMat = new THREE.MeshStandardMaterial({ color: '#5c432c', roughness: 0.96 });
-    const leafMats = [
-      new THREE.MeshStandardMaterial({ color: '#3b6d31', roughness: 0.88 }),
-      new THREE.MeshStandardMaterial({ color: '#4b823c', roughness: 0.86 }),
-      new THREE.MeshStandardMaterial({ color: '#2f5927', roughness: 0.9 }),
-    ];
-
-    const g = new THREE.Group();
-    g.position.set(x, 0, z);
-
     const trunkH = 3.2 * scale;
-    const trunk = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.2 * scale, 0.32 * scale, trunkH, 7),
-      trunkMat
-    );
-    trunk.position.y = trunkH * 0.5;
-    trunk.castShadow = true;
-    trunk.receiveShadow = true;
-    g.add(trunk);
+    this._pushTransform(this.batches.treeTrunks, x, trunkH * 0.5, z, 0, 0, 0, scale, scale, scale);
+    this._pushTransform(this.batches.treeCanopyA, x, 4.2 * scale, z, 0, x, 0, 2.25 * scale, 1.75 * scale, 2.25 * scale);
+    this._pushTransform(this.batches.treeCanopyB, x - 1.1 * scale, 3.7 * scale, z + 0.7 * scale, 0, z, 0, 1.55 * scale, 1.2 * scale, 1.55 * scale);
+    this._pushTransform(this.batches.treeCanopyA, x + 1.15 * scale, 3.8 * scale, z - 0.65 * scale, 0, x + z, 0, 1.65 * scale, 1.28 * scale, 1.65 * scale);
+    this._pushTransform(this.batches.treeCanopyB, x + 0.3 * scale, 4.9 * scale, z + 0.5 * scale, 0, 1.0, 0, 1.4 * scale, 1.08 * scale, 1.4 * scale);
 
-    // Multi-cluster neem / peepal inspired shade canopy
-    const puffs = [
-      { ox: 0, oy: 4.2, oz: 0, r: 2.25, m: 0 },
-      { ox: -1.1, oy: 3.7, oz: 0.7, r: 1.55, m: 1 },
-      { ox: 1.15, oy: 3.8, oz: -0.65, r: 1.65, m: 2 },
-      { ox: 0.3, oy: 4.9, oz: 0.5, r: 1.4, m: 1 },
-    ];
-    for (const pf of puffs) {
-      const puff = new THREE.Mesh(new THREE.DodecahedronGeometry(pf.r * scale, 1), leafMats[pf.m]);
-      puff.position.set(pf.ox * scale, pf.oy * scale, pf.oz * scale);
-      puff.scale.y = 0.78;
-      puff.castShadow = true;
-      g.add(puff);
-    }
-
-    this.root.add(g);
     this.physics.addStaticCylinder({ x, y: trunkH * 0.5, z, radius: 0.34 * scale, height: trunkH });
   }
 
@@ -643,25 +601,24 @@ export class WorldBuilder {
   }
 
   buildStreetProps() {
-    // Roadside concrete jersey barriers near NH-19 outer shoulder
     const barrierMat = new THREE.MeshStandardMaterial({ color: '#a8a29e', roughness: 0.92 });
-    const stripeMat = new THREE.MeshStandardMaterial({ color: '#f59e0b', roughness: 0.7 });
+    const barrierGeo = new THREE.BoxGeometry(2.6, 0.95, 0.62);
+    const capGeo = new THREE.BoxGeometry(2.58, 0.16, 0.64);
     const barrierPositions = [
       { x: -30, z: -10.8 }, { x: -33.2, z: -10.8 },
       { x: 30, z: 10.8 }, { x: 33.2, z: 10.8 },
     ];
     for (const bp of barrierPositions) {
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.95, 0.62), barrierMat);
+      const mesh = new THREE.Mesh(barrierGeo, barrierMat);
       mesh.position.set(bp.x, 0.475, bp.z);
-      mesh.castShadow = true;
       mesh.receiveShadow = true;
-      const top = new THREE.Mesh(new THREE.BoxGeometry(2.58, 0.16, 0.64), stripeMat);
+      const top = new THREE.Mesh(capGeo, this.sharedMats.bollard);
       top.position.set(bp.x, 0.85, bp.z);
       this.root.add(mesh, top);
       this.physics.addStaticBox({ x: bp.x, y: 0.475, z: bp.z, w: 2.6, h: 0.95, d: 0.62 });
     }
 
-    // Small roadside chai stall kiosk near SE corner of Subhash Chowk
+    // Chai stall kiosk
     const kioskX = 16.5;
     const kioskZ = 16.8;
     const baseH = WORLD_BOUNDS.sidewalkHeight;
@@ -677,11 +634,10 @@ export class WorldBuilder {
     );
     canopy.position.set(kioskX, baseH + 2.45, kioskZ);
     canopy.rotation.x = 0.08;
-    canopy.castShadow = true;
-    const postMat = new THREE.MeshStandardMaterial({ color: '#475569', metalness: 0.5, roughness: 0.5 });
+    const postGeo = new THREE.CylinderGeometry(0.04, 0.04, 2.4, 6);
     for (const ox of [-1.2, 1.2]) {
       for (const oz of [-0.62, 0.62]) {
-        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 2.4, 6), postMat);
+        const post = new THREE.Mesh(postGeo, this.sharedMats.pole);
         post.position.set(kioskX + ox, baseH + 1.2, kioskZ + oz);
         this.root.add(post);
       }
@@ -713,25 +669,18 @@ export class WorldBuilder {
     ];
 
     for (const s of spots) {
-      const ringGeo = new THREE.RingGeometry(0.65, 0.9, 24);
-      const ringMat = new THREE.MeshBasicMaterial({
-        color: s.color,
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: 0.78,
-      });
-      const ring = new THREE.Mesh(ringGeo, ringMat);
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(0.65, 0.9, 20),
+        new THREE.MeshBasicMaterial({ color: s.color, side: THREE.DoubleSide, transparent: true, opacity: 0.78 })
+      );
       ring.rotation.x = -Math.PI / 2;
       ring.position.set(s.x, WORLD_BOUNDS.sidewalkHeight + 0.06, s.z);
       this.root.add(ring);
 
-      const beaconGeo = new THREE.CylinderGeometry(0.06, 0.06, 1.35, 8);
-      const beaconMat = new THREE.MeshBasicMaterial({
-        color: s.color,
-        transparent: true,
-        opacity: 0.55,
-      });
-      const beacon = new THREE.Mesh(beaconGeo, beaconMat);
+      const beacon = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.06, 0.06, 1.35, 6),
+        new THREE.MeshBasicMaterial({ color: s.color, transparent: true, opacity: 0.55 })
+      );
       beacon.position.set(s.x, WORLD_BOUNDS.sidewalkHeight + 0.7, s.z);
       this.root.add(beacon);
 
@@ -742,7 +691,7 @@ export class WorldBuilder {
 
   buildPerimeterGuardrails() {
     const b = WORLD_BOUNDS.halfSize;
-    const railMat = new THREE.MeshStandardMaterial({ color: '#94a3b8', roughness: 0.5, metalness: 0.55 });
+    const railMat = new THREE.MeshStandardMaterial({ color: '#94a3b8', roughness: 0.55, metalness: 0.5 });
     const h = 1.4;
     const t = 0.8;
     const walls = [
@@ -762,7 +711,8 @@ export class WorldBuilder {
   findNearestInteractable(pos) {
     let best = null;
     let bestDist = Infinity;
-    for (const item of this.interactables) {
+    for (let i = 0; i < this.interactables.length; i++) {
+      const item = this.interactables[i];
       const d = Math.hypot(pos.x - item.x, pos.z - item.z);
       if (d <= item.radius && d < bestDist) {
         bestDist = d;
@@ -773,22 +723,25 @@ export class WorldBuilder {
   }
 
   update(dt) {
-    // Animate traffic signal phases (EW vs NS)
+    // Only update emissive properties when phase crosses a boundary
+    const prevPhaseBucket = this.signalTimer < 6.5 ? 0 : this.signalTimer < 8.0 ? 1 : this.signalTimer < 14.5 ? 2 : 3;
     this.signalTimer = (this.signalTimer + dt) % 16;
-    const t = this.signalTimer;
-    for (const tl of this.trafficLights) {
-      const localT = tl.phase === 0 ? t : (t + 8) % 16;
-      const green = localT < 6.5;
-      const amber = localT >= 6.5 && localT < 8.0;
-      const red = localT >= 8.0;
-      tl.greenMat.emissiveIntensity = green ? 2.4 : 0.08;
-      tl.amberMat.emissiveIntensity = amber ? 2.4 : 0.08;
-      tl.redMat.emissiveIntensity = red ? 2.4 : 0.08;
+    const nextPhaseBucket = this.signalTimer < 6.5 ? 0 : this.signalTimer < 8.0 ? 1 : this.signalTimer < 14.5 ? 2 : 3;
+
+    if (prevPhaseBucket !== nextPhaseBucket) {
+      const t = this.signalTimer;
+      for (let i = 0; i < this.trafficLights.length; i++) {
+        const tl = this.trafficLights[i];
+        const localT = tl.phase === 0 ? t : (t + 8) % 16;
+        tl.greenMat.emissiveIntensity = localT < 6.5 ? 2.4 : 0.08;
+        tl.amberMat.emissiveIntensity = localT >= 6.5 && localT < 8.0 ? 2.4 : 0.08;
+        tl.redMat.emissiveIntensity = localT >= 8.0 ? 2.4 : 0.08;
+      }
     }
 
-    // Gentle pulse on interactive marker rings
-    const pulse = 0.92 + Math.sin(performance.now() * 0.004) * 0.12;
-    for (const item of this.interactables) {
+    const pulse = 0.92 + Math.sin(this.signalTimer * 3.8) * 0.1;
+    for (let i = 0; i < this.interactables.length; i++) {
+      const item = this.interactables[i];
       item.ring.scale.set(pulse, pulse, 1);
       item.beacon.rotation.y += dt * 1.4;
     }

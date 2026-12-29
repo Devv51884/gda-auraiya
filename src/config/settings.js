@@ -1,11 +1,22 @@
 import { DEFAULT_SETTINGS, STORAGE_KEYS } from './constants.js';
 
+export function isMobileDevice() {
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+  const isAndroidOrIOS = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
+  const coarse = typeof window !== 'undefined' ? (window.matchMedia?.('(pointer: coarse)')?.matches ?? false) : false;
+  return isAndroidOrIOS || coarse;
+}
+
 /**
  * Manages persisted user settings using LocalStorage with safe fallbacks.
  */
 export class SettingsManager {
   constructor() {
-    this.values = { ...DEFAULT_SETTINGS };
+    this.defaults = {
+      ...DEFAULT_SETTINGS,
+      graphics: isMobileDevice() ? 'low' : 'medium',
+    };
+    this.values = { ...this.defaults };
     this.listeners = new Set();
     this.load();
   }
@@ -15,10 +26,12 @@ export class SettingsManager {
       const raw = localStorage.getItem(STORAGE_KEYS.settings);
       if (raw) {
         const parsed = JSON.parse(raw);
-        this.values = { ...DEFAULT_SETTINGS, ...parsed };
+        this.values = { ...this.defaults, ...parsed };
+      } else {
+        this.values = { ...this.defaults };
       }
     } catch {
-      this.values = { ...DEFAULT_SETTINGS };
+      this.values = { ...this.defaults };
     }
     return this.values;
   }

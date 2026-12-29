@@ -3,7 +3,7 @@ import { GRAPHICS_PRESETS } from '../config/constants.js';
 
 /**
  * Manages the Three.js renderer, lighting rig, procedural sky dome,
- * atmospheric fog, environment reflections, and live graphics quality presets.
+ * atmospheric fog, environment reflections, and mobile-tuned graphics presets.
  */
 export class SceneManager {
   constructor(canvas, settings) {
@@ -11,16 +11,23 @@ export class SceneManager {
     this.settings = settings;
 
     const preset = this.getPreset();
+    this.currentPresetKey = this.settings.get('graphics') || 'medium';
+    this.envTexture = null;
+    this.lastShadowFocusX = 9999;
+    this.lastShadowFocusZ = 9999;
+
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: true,
+      antialias: false, // MSAA is expensive on tile-based mobile GPUs (Adreno 710)
       powerPreference: 'high-performance',
       alpha: false,
+      stencil: false,
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.06;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap; // Faster than PCFSoftShadowMap on mobile
+    this.renderer.shadowMap.autoUpdate = false; // Manual dirty update saves huge GPU time
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#c8d9e8');
@@ -30,14 +37,14 @@ export class SceneManager {
     this.camera = new THREE.PerspectiveCamera(
       this.settings.get('fov') || preset.fov,
       window.innerWidth / Math.max(window.innerHeight, 1),
-      0.15,
-      550
+      0.25,
+      preset.farPlane || 420
     );
 
     this.sunDirection = new THREE.Vector3(0.58, 0.44, 0.68).normalize();
     this.setupSkyAndEnvironment();
     this.setupLights(preset);
-    this.applyGraphicsPreset(this.settings.get('graphics'), this.settings.get('fov'));
+    this.applyGraphicsPreset(this.currentPresetKey, this.settings.get('fov'));
     this.resize();
 
     this.onResize = () => this.resize();
@@ -50,8 +57,7 @@ export class SceneManager {
   }
 
   setupSkyAndEnvironment() {
-    // Procedural golden late-afternoon North Indian sky dome
-    const skyGeo = new THREE.SphereGeometry(380, 32, 18);
+    const skyGeo = new THREE.SphereGeometry(340, 20, 12);
     const skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
@@ -82,106 +88,133 @@ export class SceneManager {
         void main() {
           vec3 dir = normalize(vWorldPos);
           float h = dir.y;
-          vec3 col;
-          if (h >= 0.0) {
-            float t1 = smoothstep(0.0, 0.24, h);
-            float t2 = smoothstep(0.18, 0.85, h);
-            col = mix(uHorizonColor, uMidColor, t1);
-            col = mix(col, uTopColor, t2);
-          } else {
-            col = mix(uHorizonColor, uGroundColor, smoothstep(0.0, -0.3, h));
-          }
+          vec3 col = h >= 0.0
+            ? mix(mix(uHorizonColor, uMidColor, smoothstep(0.0, 0.24, h)), uTopColor, smoothstep(0.18, 0.85, h))
+            : mix(uHorizonColor, uGroundColor, smoothstep(0.0, -0.3, h));
           float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
-          float sunGlow = pow(sunDot, 24.0) * 0.45 + pow(sunDot, 420.0) * 1.4;
-          col += uSunColor * sunGlow;
+          col += uSunColor * (pow(sunDot, 24.0) * 0.42 + pow(sunDot, 320.0) * 1.2);
           gl_FragColor = vec4(col, 1.0);
         }
       `,
     });
     this.skyMesh = new THREE.Mesh(skyGeo, skyMat);
+    this.skyMesh.frustumCulled = false;
     this.scene.add(this.skyMesh);
 
-    // Generate lightweight environment reflection map from the sky shader
+    // Build sky reflection map once and toggle scene.environment per preset
     try {
       const pmrem = new THREE.PMREMGenerator(this.renderer);
       const envScene = new THREE.Scene();
-      const envSky = new THREE.Mesh(new THREE.SphereGeometry(30, 16, 12), skyMat.clone());
+      const envSkyGeo = new THREE.SphereGeometry(20, 12, 8);
+      const envSkyMat = skyMat.clone();
+      const envSky = new THREE.Mesh(envSkyGeo, envSkyMat);
       envScene.add(envSky);
       const envRT = pmrem.fromScene(envScene, 0.04);
-      this.scene.environment = envRT.texture;
-      this.scene.environmentIntensity = 0.55;
-      envSky.geometry.dispose();
-      envSky.material.dispose();
+      this.envTexture = envRT.texture;
+      envSkyGeo.dispose();
+      envSkyMat.dispose();
       pmrem.dispose();
     } catch {
-      // Non-fatal on constrained WebGL contexts
+      this.envTexture = null;
     }
   }
 
   setupLights(preset) {
-    // Cool sky / warm dusty plains bounce
-    this.hemiLight = new THREE.HemisphereLight('#b8d7f5', '#9d8565', 0.85);
+    // Cool sky / warm UP plains bounce
+    this.hemiLight = new THREE.HemisphereLight('#b8d7f5', '#9d8565', 0.92);
     this.hemiLight.position.set(0, 80, 0);
     this.scene.add(this.hemiLight);
 
-    // Warm primary sun light
-    this.sunLight = new THREE.DirectionalLight('#fff1d6', 2.15);
+    // Primary sun light
+    this.sunLight = new THREE.DirectionalLight('#fff1d6', 2.05);
     this.sunLight.position.copy(this.sunDirection).multiplyScalar(95);
     this.sunLight.castShadow = preset.shadowsEnabled;
-    this.sunLight.shadow.mapSize.set(preset.shadowMapSize, preset.shadowMapSize);
-    this.sunLight.shadow.camera.near = 10;
-    this.sunLight.shadow.camera.far = 230;
-    const d = 58;
+    const mapSize = preset.shadowMapSize || 512;
+    this.sunLight.shadow.mapSize.set(mapSize, mapSize);
+    this.sunLight.shadow.camera.near = 15;
+    this.sunLight.shadow.camera.far = 210;
+    const d = 48;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
-    this.sunLight.shadow.bias = -0.0005;
-    this.sunLight.shadow.normalBias = 0.04;
+    this.sunLight.shadow.bias = -0.0008;
+    this.sunLight.shadow.normalBias = 0.05;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
-    // Subtle cool back rim/fill light so shaded building faces stay readable
-    this.fillLight = new THREE.DirectionalLight('#a9c8e8', 0.42);
+    // Optional fill light (disabled on LOW preset for lower fragment shader cost)
+    this.fillLight = new THREE.DirectionalLight('#a9c8e8', 0.4);
     this.fillLight.position.set(-55, 32, -48);
+    this.fillLight.visible = Boolean(preset.fillLightEnabled);
     this.scene.add(this.fillLight);
   }
 
-  /** Keep shadow frustum centered around the player for crisp nearby shadows. */
+  /** Only re-render the shadow map when the focus moves significantly. */
   updateShadowFocus(targetPos) {
     if (!this.sunLight.castShadow) return;
-    // Snap to 1m grid to minimize shadow shimmering
-    const tx = Math.round(targetPos.x);
-    const tz = Math.round(targetPos.z);
-    this.sunLight.target.position.set(tx, 0, tz);
-    this.sunLight.position.set(
-      tx + this.sunDirection.x * 95,
-      this.sunDirection.y * 95,
-      tz + this.sunDirection.z * 95
-    );
+    const preset = this.getPreset();
+    const threshold = preset.shadowMoveThreshold ?? 2.5;
+    const tx = Math.round(targetPos.x / threshold) * threshold;
+    const tz = Math.round(targetPos.z / threshold) * threshold;
+    if (tx !== this.lastShadowFocusX || tz !== this.lastShadowFocusZ) {
+      this.lastShadowFocusX = tx;
+      this.lastShadowFocusZ = tz;
+      this.sunLight.target.position.set(tx, 0, tz);
+      this.sunLight.position.set(
+        tx + this.sunDirection.x * 95,
+        this.sunDirection.y * 95,
+        tz + this.sunDirection.z * 95
+      );
+      this.renderer.shadowMap.needsUpdate = true;
+    }
   }
 
   applyGraphicsPreset(presetKey, fovOverride) {
-    const preset = GRAPHICS_PRESETS[presetKey] || GRAPHICS_PRESETS.medium;
-    const dpr = Math.min(window.devicePixelRatio || 1, preset.maxPixelRatio);
+    this.currentPresetKey = presetKey || 'medium';
+    const preset = GRAPHICS_PRESETS[this.currentPresetKey] || GRAPHICS_PRESETS.medium;
+    const nativeDpr = window.devicePixelRatio || 1;
+    // Allow sub-1.0 resolution scale on LOW preset for high-DPI mobile screens
+    const dpr = preset.maxPixelRatio < 1
+      ? preset.maxPixelRatio
+      : Math.min(nativeDpr, preset.maxPixelRatio);
     this.renderer.setPixelRatio(dpr);
 
     this.renderer.shadowMap.enabled = preset.shadowsEnabled;
     this.sunLight.castShadow = preset.shadowsEnabled;
-    if (this.sunLight.shadow.mapSize.x !== preset.shadowMapSize) {
-      this.sunLight.shadow.mapSize.set(preset.shadowMapSize, preset.shadowMapSize);
-      if (this.sunLight.shadow.map) {
-        this.sunLight.shadow.map.dispose();
-        this.sunLight.shadow.map = null;
+    if (preset.shadowsEnabled && preset.shadowMapSize > 0) {
+      if (this.sunLight.shadow.mapSize.x !== preset.shadowMapSize) {
+        this.sunLight.shadow.mapSize.set(preset.shadowMapSize, preset.shadowMapSize);
+        if (this.sunLight.shadow.map) {
+          this.sunLight.shadow.map.dispose();
+          this.sunLight.shadow.map = null;
+        }
       }
+      this.lastShadowFocusX = 9999; // Force fresh shadow bake next frame
+      this.renderer.shadowMap.needsUpdate = true;
     }
-    this.renderer.shadowMap.needsUpdate = true;
+
+    this.fillLight.visible = Boolean(preset.fillLightEnabled);
+    this.hemiLight.intensity = preset.fillLightEnabled ? 0.9 : 1.15;
+    this.scene.environment = preset.envEnabled ? this.envTexture : null;
+    this.scene.environmentIntensity = preset.envEnabled ? 0.52 : 0.0;
 
     this.fog.density = preset.fogDensity;
+    this.camera.far = preset.farPlane || 420;
     const targetFov = fovOverride ?? this.settings.get('fov') ?? preset.fov;
     this.camera.fov = targetFov;
     this.camera.updateProjectionMatrix();
     this.resize();
+  }
+
+  getRenderStats() {
+    return {
+      calls: this.renderer.info.render.calls,
+      triangles: this.renderer.info.render.triangles,
+      geometries: this.renderer.info.memory.geometries,
+      textures: this.renderer.info.memory.textures,
+      pixelRatio: Number(this.renderer.getPixelRatio().toFixed(2)),
+    };
   }
 
   resize() {
@@ -198,6 +231,7 @@ export class SceneManager {
 
   dispose() {
     window.removeEventListener('resize', this.onResize);
+    if (this.envTexture) this.envTexture.dispose();
     this.renderer.dispose();
   }
 }

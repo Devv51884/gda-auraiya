@@ -248,8 +248,7 @@ export class Player {
       y: cur.y + corrected.y,
       z: cur.z + corrected.z,
     };
-    body.setNextKinematicTranslation(nextPos);
-    // Keep body translation synced immediately for camera & minimap queries
+    // Single clean kinematic position write
     body.setTranslation(nextPos, true);
 
     if (groundedNow && this.velocityY <= 0) {

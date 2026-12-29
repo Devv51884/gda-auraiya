@@ -7,12 +7,12 @@ import { WorldBuilder } from '../world/WorldBuilder.js';
 import { Player } from '../entities/Player.js';
 import { FollowCamera } from '../entities/FollowCamera.js';
 import { Vehicle } from '../vehicles/Vehicle.js';
-import { VEHICLE_CONFIG } from '../config/constants.js';
+import { PHYSICS_CONFIG, VEHICLE_CONFIG } from '../config/constants.js';
 import { UIManager } from '../ui/UIManager.js';
 
 /**
- * Top-level game orchestrator owning lifecycle, state machine,
- * simulation loop, walking <-> driving transitions, and subsystem coordination.
+ * Top-level game orchestrator owning fixed-timestep physics accumulator,
+ * visual interpolation, throttled HUD/minimap updates, and live perf diagnostics.
  */
 export class Game {
   constructor(canvas, uiRoot) {
@@ -45,9 +45,21 @@ export class Game {
 
     this.lastTime = 0;
     this.rafId = null;
+    this.accumulator = 0;
+
+    // Real rolling performance diagnostics
     this.fps = 60;
+    this.frameMs = 16.6;
+    this.physicsMs = 0;
+    this.renderMs = 0;
+    this.lastSubSteps = 0;
     this.fpsAccum = 0;
     this.fpsFrames = 0;
+    this.hudSlowTimer = 0;
+    this.minimapTimer = 0;
+    this.telemetryTimer = 0;
+    this.lastDataMode = '';
+
     this.currentInteractable = null;
 
     this.settings.subscribe((vals) => {
@@ -72,11 +84,11 @@ export class Game {
 
     await this._nextFrame();
     this.ui.setLoadingProgress(0.62, 'Generating Auraiya street materials...');
-    const maxAniso = Math.min(8, this.sceneManager.renderer.capabilities.getMaxAnisotropy() || 4);
+    const maxAniso = Math.min(4, this.sceneManager.renderer.capabilities.getMaxAnisotropy() || 2);
     const textures = new TextureFactory(maxAniso);
 
     await this._nextFrame();
-    this.ui.setLoadingProgress(0.80, 'Building Subhash Chowk & NH-19 corridor...');
+    this.ui.setLoadingProgress(0.80, 'Building optimized Subhash Chowk sector...');
     this.worldBuilder = new WorldBuilder(this.sceneManager.scene, this.physics, textures);
     const mapData = this.worldBuilder.build();
     this.ui.initMinimap(mapData);
@@ -88,41 +100,50 @@ export class Game {
     this.followCamera.setBaseFov(this.settings.get('fov'));
     this.followCamera.snapToPlayer(this.player.position, this.player.facingYaw);
 
-    // Run one physics tick to settle static broadphase
-    this.physics.step(1 / 60);
+    this.physics.step(PHYSICS_CONFIG.fixedDt);
 
     // Expose read-only inspection snapshot for debugging/testing
     window.__GTA_AURAIYA__ = {
-      getState: () => ({
-        mode: this.mode,
-        driving: this.isDriving,
-        player: {
-          x: Number(this.player.position.x.toFixed(2)),
-          y: Number(this.player.position.y.toFixed(2)),
-          z: Number(this.player.position.z.toFixed(2)),
-          state: this.player.state,
-          grounded: this.player.isGrounded,
-          speed: Number(this.player.horizontalSpeed.toFixed(2)),
-        },
-        vehicle: {
-          name: this.vehicle.name,
-          x: Number(this.vehicle.position.x.toFixed(2)),
-          y: Number(this.vehicle.position.y.toFixed(2)),
-          z: Number(this.vehicle.position.z.toFixed(2)),
-          heading: Number(this.vehicle.heading.toFixed(3)),
-          speedKmh: this.vehicle.getSpeedKmh(),
-          gear: this.vehicle.getGearLabel(),
-          occupied: this.vehicle.isOccupied,
-        },
-        camera: {
-          yaw: Number(this.followCamera.yaw.toFixed(3)),
-          pitch: Number(this.followCamera.pitch.toFixed(3)),
-          distance: Number(this.followCamera.currentDistance.toFixed(2)),
-        },
-        fps: Math.round(this.fps),
-        colliders: this.physics.staticColliders.length,
-        zone: this.detectZone(this.isDriving ? this.vehicle.position : this.player.position),
-      }),
+      getState: () => {
+        const rs = this.sceneManager.getRenderStats();
+        return {
+          mode: this.mode,
+          driving: this.isDriving,
+          preset: this.settings.get('graphics'),
+          player: {
+            x: Number(this.player.position.x.toFixed(2)),
+            y: Number(this.player.position.y.toFixed(2)),
+            z: Number(this.player.position.z.toFixed(2)),
+            state: this.player.state,
+            grounded: this.player.isGrounded,
+          },
+          vehicle: {
+            name: this.vehicle.name,
+            x: Number(this.vehicle.position.x.toFixed(2)),
+            z: Number(this.vehicle.position.z.toFixed(2)),
+            heading: Number(this.vehicle.heading.toFixed(3)),
+            speedKmh: this.vehicle.getSpeedKmh(),
+            gear: this.vehicle.getGearLabel(),
+            occupied: this.vehicle.isOccupied,
+          },
+          camera: {
+            yaw: Number(this.followCamera.yaw.toFixed(3)),
+            pitch: Number(this.followCamera.pitch.toFixed(3)),
+            distance: Number(this.followCamera.currentDistance.toFixed(2)),
+          },
+          perf: {
+            fps: Math.round(this.fps),
+            frameMs: Number(this.frameMs.toFixed(1)),
+            physicsMs: Number(this.physicsMs.toFixed(2)),
+            renderMs: Number(this.renderMs.toFixed(2)),
+            subSteps: this.lastSubSteps,
+            drawCalls: rs.calls,
+            triangles: rs.triangles,
+            pixelRatio: rs.pixelRatio,
+          },
+          colliders: this.physics.staticColliders.length,
+        };
+      },
     };
 
     this.ui.setLoadingProgress(1.0, 'Ready.');
@@ -131,6 +152,7 @@ export class Game {
     this.mode = 'menu';
     this.input.setActive(false);
     this.ui.showScreen('menu');
+    this._syncTelemetryAttrs(true);
 
     this.lastTime = performance.now();
     this.loop(this.lastTime);
@@ -142,6 +164,8 @@ export class Game {
 
   startGame() {
     this.mode = 'playing';
+    this.accumulator = 0;
+    this.lastTime = performance.now();
     this.input.setActive(true);
     if (this.isDriving) {
       this.followCamera.snapToTarget(this.vehicle.position, this.vehicle.heading + Math.PI, true);
@@ -149,21 +173,27 @@ export class Game {
       this.followCamera.snapToPlayer(this.player.position, this.player.facingYaw);
     }
     this.ui.showScreen('playing');
+    this._syncTelemetryAttrs(true);
     this.canvas.focus();
   }
 
   pauseGame() {
     if (this.mode !== 'playing') return;
     this.mode = 'paused';
+    this.accumulator = 0;
     this.input.setActive(false);
     this.ui.showScreen('paused');
+    this._syncTelemetryAttrs(true);
   }
 
   resumeGame() {
     if (this.mode !== 'paused') return;
     this.mode = 'playing';
+    this.accumulator = 0;
+    this.lastTime = performance.now();
     this.input.setActive(true);
     this.ui.showScreen('playing');
+    this._syncTelemetryAttrs(true);
     this.canvas.focus();
   }
 
@@ -172,6 +202,7 @@ export class Game {
     this.vehicle.isOccupied = false;
     this.vehicle.reset();
     this.player.respawn();
+    this.accumulator = 0;
     this.ui.setDrivingMode(false);
     this.followCamera.snapToPlayer(this.player.position, this.player.facingYaw);
     this.ui.showToast('Respawned at Subhash Chowk. Car reset on NH-19.');
@@ -180,8 +211,10 @@ export class Game {
 
   returnToMenu() {
     this.mode = 'menu';
+    this.accumulator = 0;
     this.input.setActive(false);
     this.ui.showScreen('menu');
+    this._syncTelemetryAttrs(true);
   }
 
   enterVehicle() {
@@ -189,11 +222,11 @@ export class Game {
     this.isDriving = true;
     this.vehicle.isOccupied = true;
     this.player.setVisible(false);
-    // Park player collider underground safely while seated so it never blocks car collision
     this.player.teleportTo({ x: this.vehicle.position.x, y: -12, z: this.vehicle.position.z });
     this.input.resetDriveTouch();
     this.ui.setDrivingMode(true);
     this.ui.showToast(`Entered ${this.vehicle.name}. W/Gas to drive, S/BRK brake, E/EXIT to leave.`, 3200);
+    this._syncTelemetryAttrs(true);
   }
 
   exitVehicle() {
@@ -206,6 +239,7 @@ export class Game {
     this.player.teleportTo(exitPos, this.vehicle.heading);
     this.ui.setDrivingMode(false);
     this.ui.showToast(`Exited ${this.vehicle.name}.`, 1800);
+    this._syncTelemetryAttrs(true);
   }
 
   isPlayerNearVehicle() {
@@ -235,20 +269,50 @@ export class Game {
     } else if (this.mode === 'paused') {
       this.resumeGame();
     }
+    this._syncTelemetryAttrs(true);
+  }
+
+  _syncTelemetryAttrs(force = false) {
     const rootEl = this.canvas.parentElement;
-    if (rootEl) rootEl.dataset.mode = this.mode;
+    if (!rootEl || !this.player || !this.vehicle || !this.followCamera) return;
+    const d = rootEl.dataset;
+    const rs = this.sceneManager.getRenderStats();
+    if (force || d.mode !== this.mode) d.mode = this.mode;
+    d.driving = String(this.isDriving);
+    d.preset = this.settings.get('graphics');
+    d.playerX = this.player.position.x.toFixed(2);
+    d.playerY = this.player.position.y.toFixed(2);
+    d.playerZ = this.player.position.z.toFixed(2);
+    d.playerState = this.isDriving ? 'driving' : this.player.state;
+    d.grounded = String(this.isDriving ? true : this.player.isGrounded);
+    d.vehicleX = this.vehicle.position.x.toFixed(2);
+    d.vehicleZ = this.vehicle.position.z.toFixed(2);
+    d.vehicleHeading = this.vehicle.heading.toFixed(3);
+    d.vehicleSpeed = String(this.vehicle.getSpeedKmh());
+    d.vehicleGear = this.vehicle.getGearLabel();
+    d.cameraYaw = this.followCamera.yaw.toFixed(3);
+    d.cameraDist = this.followCamera.currentDistance.toFixed(2);
+    d.colliders = String(this.physics.staticColliders.length);
+    d.fps = String(Math.round(this.fps));
+    d.drawCalls = String(rs.calls);
+    d.triangles = String(rs.triangles);
+    d.pixelRatio = String(rs.pixelRatio);
+    d.subSteps = String(this.lastSubSteps);
+    d.physicsMs = this.physicsMs.toFixed(2);
+    d.renderMs = this.renderMs.toFixed(2);
   }
 
   loop(now) {
     this.rafId = requestAnimationFrame((t) => this.loop(t));
     const rawDt = (now - this.lastTime) / 1000;
     this.lastTime = now;
-    const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
+    const dt = Math.min(Math.max(rawDt, 0.001), PHYSICS_CONFIG.maxFrameDt);
 
-    // Smooth FPS counter
+    // Smooth rolling frame time & FPS
+    this.frameMs = this.frameMs * 0.88 + rawDt * 1000 * 0.12;
     this.fpsAccum += rawDt;
     this.fpsFrames += 1;
-    if (this.fpsAccum >= 0.4) {
+    if (this.fpsAccum >= 0.35) {
       this.fps = this.fpsFrames / this.fpsAccum;
       this.fpsAccum = 0;
       this.fpsFrames = 0;
@@ -265,31 +329,51 @@ export class Game {
     } else if (this.mode === 'playing') {
       const interactPressed = this.input.consumeInteract();
 
-      if (this.isDriving) {
-        if (interactPressed) {
+      if (interactPressed) {
+        if (this.isDriving) {
           this.exitVehicle();
-        } else {
-          this.vehicle.update(dt, this.input.getDriveInput());
-        }
-      } else {
-        const nearCar = this.isPlayerNearVehicle();
-        if (interactPressed && nearCar) {
+        } else if (this.isPlayerNearVehicle()) {
           this.enterVehicle();
-        } else {
-          this.player.update(dt, this.input, this.followCamera.yaw);
-          // Let parked car smoothly settle to zero if exiting while moving
-          this.vehicle.update(dt, { throttle: 0, brakeOrReverse: 0, handbrake: false, steer: 0, explicitReverse: false });
-          this.currentInteractable = this.worldBuilder.findNearestInteractable(this.player.position);
-          if (interactPressed && this.currentInteractable) {
-            this.ui.showToast(this.currentInteractable.message, 5200);
-          }
+        } else if (this.currentInteractable) {
+          this.ui.showToast(this.currentInteractable.message, 5200);
         }
       }
 
-      this.physics.step(dt);
+      // Fixed-timestep physics accumulator (prevents speed stutter & spiral-of-death)
+      const fixedDt = PHYSICS_CONFIG.fixedDt;
+      this.accumulator = Math.min(this.accumulator + dt, fixedDt * PHYSICS_CONFIG.maxSubSteps);
+      const driveInput = this.isDriving ? this.input.getDriveInput() : null;
 
-      const focusPos = this.isDriving ? this.vehicle.position : this.player.position;
-      const focusYaw = this.isDriving ? this.vehicle.heading : this.player.facingYaw;
+      const tPhysStart = performance.now();
+      let subSteps = 0;
+      let needsPhysicsStep = false;
+      while (this.accumulator >= fixedDt && subSteps < PHYSICS_CONFIG.maxSubSteps) {
+        if (this.isDriving) {
+          this.vehicle.update(fixedDt, driveInput);
+          needsPhysicsStep = true;
+        } else {
+          this.player.update(fixedDt, this.input, this.followCamera.yaw);
+          if (Math.abs(this.vehicle.speed) >= 0.01) {
+            this.vehicle.update(fixedDt, { throttle: 0, brakeOrReverse: 0, handbrake: false, steer: 0, explicitReverse: false });
+          }
+          needsPhysicsStep = true;
+        }
+        this.accumulator -= fixedDt;
+        subSteps += 1;
+      }
+      if (needsPhysicsStep && subSteps > 0) {
+        // Step Rapier once per frame after kinematic updates (prevents redundant multi-step overhead)
+        this.physics.step(fixedDt);
+      }
+      this.physicsMs = this.physicsMs * 0.8 + (performance.now() - tPhysStart) * 0.2;
+      this.lastSubSteps = subSteps;
+
+      // Interpolate visual vehicle mesh cleanly between physics ticks
+      const alpha = this.accumulator / fixedDt;
+      this.vehicle.syncVisual(alpha);
+
+      const focusPos = this.isDriving ? this.vehicle.root.position : this.player.position;
+      const focusYaw = this.isDriving ? this.vehicle.root.rotation.y : this.player.facingYaw;
 
       this.followCamera.update(
         dt,
@@ -306,6 +390,8 @@ export class Game {
       this.worldBuilder.update(dt);
       this.sceneManager.updateShadowFocus(focusPos);
 
+      // Update fast HUD values (speedometer / interact prompt) smoothly
+      this.currentInteractable = this.isDriving ? null : this.worldBuilder.findNearestInteractable(this.player.position);
       const nearCarNow = this.isPlayerNearVehicle();
       const prompt = this.isDriving
         ? null
@@ -313,40 +399,46 @@ export class Game {
           ? { label: `Enter ${this.vehicle.name}` }
           : this.currentInteractable;
 
+      this.minimapTimer += dt;
+      const updateMinimap = this.minimapTimer >= 0.065; // ~15 Hz saves CPU on Android
+      if (updateMinimap) this.minimapTimer = 0;
+
+      this.hudSlowTimer += dt;
+      const updateStats = this.hudSlowTimer >= 0.2; // ~5 Hz for text stats / FPS
+      if (updateStats) this.hudSlowTimer = 0;
+
       this.ui.updateHUD({
         focusPos,
         focusYaw,
         cameraYaw: this.followCamera.yaw,
         statusTag: this.isDriving ? 'DRIVING' : this.player.state,
         fps: this.fps,
+        frameMs: this.frameMs,
+        physicsMs: this.physicsMs,
+        renderMs: this.renderMs,
+        subSteps: this.lastSubSteps,
+        renderStats: updateStats ? this.sceneManager.getRenderStats() : null,
+        presetLabel: this.settings.get('graphics').toUpperCase(),
         zoneName: this.detectZone(focusPos),
         interactable: prompt,
         vehicle: this.vehicle,
         isDriving: this.isDriving,
+        updateMinimap,
+        updateStats,
       });
     }
 
-    const rootEl = this.canvas.parentElement;
-    if (rootEl && this.player && this.vehicle && this.followCamera) {
-      rootEl.dataset.mode = this.mode;
-      rootEl.dataset.driving = String(this.isDriving);
-      rootEl.dataset.playerX = this.player.position.x.toFixed(2);
-      rootEl.dataset.playerY = this.player.position.y.toFixed(2);
-      rootEl.dataset.playerZ = this.player.position.z.toFixed(2);
-      rootEl.dataset.playerState = this.isDriving ? 'driving' : this.player.state;
-      rootEl.dataset.grounded = String(this.isDriving ? true : this.player.isGrounded);
-      rootEl.dataset.vehicleX = this.vehicle.position.x.toFixed(2);
-      rootEl.dataset.vehicleZ = this.vehicle.position.z.toFixed(2);
-      rootEl.dataset.vehicleHeading = this.vehicle.heading.toFixed(3);
-      rootEl.dataset.vehicleSpeed = String(this.vehicle.getSpeedKmh());
-      rootEl.dataset.vehicleGear = this.vehicle.getGearLabel();
-      rootEl.dataset.cameraYaw = this.followCamera.yaw.toFixed(3);
-      rootEl.dataset.cameraDist = this.followCamera.currentDistance.toFixed(2);
-      rootEl.dataset.colliders = String(this.physics.staticColliders.length);
+    if (this.mode !== 'paused') {
+      const tRenderStart = performance.now();
+      this.sceneManager.render();
+      this.renderMs = this.renderMs * 0.8 + (performance.now() - tRenderStart) * 0.2;
     }
 
-    if (this.mode !== 'paused') {
-      this.sceneManager.render();
+    // Throttle DOM dataset attribute writes to ~10 Hz (eliminates per-frame DOM thrashing)
+    this.telemetryTimer += dt;
+    if (this.telemetryTimer >= 0.1) {
+      this.telemetryTimer = 0;
+      this._syncTelemetryAttrs();
     }
   }
 }

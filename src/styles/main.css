@@ -310,6 +310,20 @@ body {
   backdrop-filter: blur(8px);
 }
 
+.hud-perf {
+  background: rgba(10, 14, 20, 0.86);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 5px 9px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.68rem;
+  line-height: 1.38;
+  color: #cbd5e1;
+  text-align: right;
+  white-space: pre;
+  pointer-events: none;
+}
+
 .hud-icon-btn {
   appearance: none;
   background: var(--panel-bg);
