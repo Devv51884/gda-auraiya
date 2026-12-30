@@ -38,7 +38,7 @@ export class SceneManager {
       this.settings.get('fov') || preset.fov,
       window.innerWidth / Math.max(window.innerHeight, 1),
       0.25,
-      preset.farPlane || 420
+      Math.max(preset.farPlane || 760, 760)
     );
 
     this.sunDirection = new THREE.Vector3(0.58, 0.44, 0.68).normalize();
@@ -57,7 +57,7 @@ export class SceneManager {
   }
 
   setupSkyAndEnvironment() {
-    const skyGeo = new THREE.SphereGeometry(340, 20, 12);
+    const skyGeo = new THREE.SphereGeometry(720, 20, 12);
     const skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,

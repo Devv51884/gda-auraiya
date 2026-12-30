@@ -303,15 +303,16 @@ export class Player {
     }
   }
 
-  setSeated(seated) {
+  setSeated(seated, vehicleKind = 'car') {
     this.isSeated = seated;
+    this.seatedKind = vehicleKind || 'car';
     if (this.contactShadow) {
       this.contactShadow.visible = !seated;
     }
     if (seated) {
       this.state = 'driving';
       this.root.visible = true;
-      this.updateSeated(1.0, 0);
+      this.updateSeated(1.0, 0, this.seatedKind);
     } else {
       this.root.position.set(this.position.x, this.position.y, this.position.z);
       this.root.rotation.set(0, this.facingYaw, 0);
@@ -319,41 +320,58 @@ export class Player {
     }
   }
 
-  updateSeated(dt, steerAngle = 0) {
+  updateSeated(dt, steerAngle = 0, vehicleKind = this.seatedKind || 'car') {
     if (!this.isSeated) return;
     this.seatPhase += dt * 1.8;
     const idleBreath = Math.sin(this.seatPhase) * 0.015;
     const steerTurn = THREE.MathUtils.clamp(steerAngle * 0.55, -0.28, 0.28);
+    const isMoto = vehicleKind === 'motorcycle';
 
     if (this.glbGroup && this.bones) {
-      // Lower GLB slightly so hips sit directly on WagonR seat cushion
-      this.glbGroup.position.set(0, -0.32, 0);
-      this.glbGroup.rotation.set(0, 0, 0);
       const b = Math.min(1, dt * 10);
-      this._applyBoneDelta('spine', -0.10 + idleBreath, steerTurn * 0.25, b);
-      this._applyBoneDelta('spine1', -0.04, steerTurn * 0.25, b);
-      // Thighs forward onto seat cushion, knees bent cleanly down into footwell
-      this._applyBoneDelta('leftUpLeg', -1.48, 0.08, b);
-      this._applyBoneDelta('rightUpLeg', -1.48, -0.08, b);
-      this._applyBoneDelta('leftLeg', 1.44, 0, b);
-      this._applyBoneDelta('rightLeg', 1.44, 0, b);
-      // Arms raised forward gripping steering wheel rim; react subtly to steering!
-      this._applyBoneDelta('leftArm', -1.04 - steerTurn * 0.24, -0.24, b);
-      this._applyBoneDelta('rightArm', -1.04 + steerTurn * 0.24, 0.24, b);
-      this._applyBoneDelta('leftForeArm', -0.52, 0, b);
-      this._applyBoneDelta('rightForeArm', -0.52, 0, b);
+      if (isMoto) {
+        // Sport-bike crouch: lean forward over fuel tank, straddle seat, arms lowered onto clip-on handlebars
+        this.glbGroup.position.set(0, -0.34, -0.04);
+        this.glbGroup.rotation.set(0, 0, 0);
+        this._applyBoneDelta('spine', 0.28 + idleBreath, steerTurn * 0.35, b);
+        this._applyBoneDelta('spine1', 0.16, steerTurn * 0.25, b);
+        this._applyBoneDelta('leftUpLeg', -0.96, 0.24, b);
+        this._applyBoneDelta('rightUpLeg', -0.96, -0.24, b);
+        this._applyBoneDelta('leftLeg', 1.42, 0, b);
+        this._applyBoneDelta('rightLeg', 1.42, 0, b);
+        this._applyBoneDelta('leftArm', -1.00 - steerTurn * 0.18, -0.32, b);
+        this._applyBoneDelta('rightArm', -1.00 + steerTurn * 0.18, 0.32, b);
+        this._applyBoneDelta('leftForeArm', -0.10, 0, b);
+        this._applyBoneDelta('rightForeArm', -0.10, 0, b);
+      } else {
+        // Lower GLB slightly so hips sit directly on car/bus/auto seat cushion
+        this.glbGroup.position.set(0, -0.32, 0);
+        this.glbGroup.rotation.set(0, 0, 0);
+        this._applyBoneDelta('spine', -0.10 + idleBreath, steerTurn * 0.25, b);
+        this._applyBoneDelta('spine1', -0.04, steerTurn * 0.25, b);
+        // Thighs forward onto seat cushion, knees bent cleanly down into footwell
+        this._applyBoneDelta('leftUpLeg', -1.48, 0.08, b);
+        this._applyBoneDelta('rightUpLeg', -1.48, -0.08, b);
+        this._applyBoneDelta('leftLeg', 1.44, 0, b);
+        this._applyBoneDelta('rightLeg', 1.44, 0, b);
+        // Arms raised forward gripping steering wheel rim; react subtly to steering!
+        this._applyBoneDelta('leftArm', -1.04 - steerTurn * 0.24, -0.24, b);
+        this._applyBoneDelta('rightArm', -1.04 + steerTurn * 0.24, 0.24, b);
+        this._applyBoneDelta('leftForeArm', -0.52, 0, b);
+        this._applyBoneDelta('rightForeArm', -0.52, 0, b);
+      }
     } else if (this.bodyGroup) {
       // Fallback procedural seated pose
-      this.bodyGroup.position.y = -0.32;
-      this.bodyGroup.rotation.x = -0.06;
-      this.leftLeg.pivot.rotation.x = -1.45;
-      this.rightLeg.pivot.rotation.x = -1.45;
+      this.bodyGroup.position.y = isMoto ? -0.34 : -0.32;
+      this.bodyGroup.rotation.x = isMoto ? 0.32 : -0.06;
+      this.leftLeg.pivot.rotation.x = isMoto ? -0.98 : -1.45;
+      this.rightLeg.pivot.rotation.x = isMoto ? -0.98 : -1.45;
       this.leftLeg.shinGroup.rotation.x = 1.4;
       this.rightLeg.shinGroup.rotation.x = 1.4;
-      this.leftArm.pivot.rotation.x = -1.0;
-      this.rightArm.pivot.rotation.x = -1.0;
-      this.leftArm.forearm.rotation.x = -0.4;
-      this.rightArm.forearm.rotation.x = -0.4;
+      this.leftArm.pivot.rotation.x = isMoto ? -0.88 : -1.0;
+      this.rightArm.pivot.rotation.x = isMoto ? -0.88 : -1.0;
+      this.leftArm.forearm.rotation.x = isMoto ? -0.10 : -0.4;
+      this.rightArm.forearm.rotation.x = isMoto ? -0.10 : -0.4;
     }
   }
 

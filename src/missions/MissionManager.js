@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { WORLD_BOUNDS } from '../config/constants.js';
+import { createRiggedHumanoid } from '../entities/HumanoidFactory.js';
 
 /**
  * Interactive fictional NPCs, simple dialogue system, and safe passenger
@@ -104,28 +105,17 @@ export class MissionManager {
   }
 
   _buildNpcMeshes() {
-    const box = new THREE.BoxGeometry(1, 1, 1);
-    const skinMat = new THREE.MeshStandardMaterial({ color: '#c48d63', roughness: 0.85 });
-    const hairMat = new THREE.MeshStandardMaterial({ color: '#1b1815', roughness: 0.9 });
-    const legMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.9 });
+    const paletteMap = {
+      sunita_passenger: 2, // Crimson tunic
+      vikram_vendor: 0,    // Saffron kurta
+      dr_mehta: 3,         // White coat/kurta
+      ramesh_chai: 4,      // Teal shirt
+    };
 
     for (const n of this.npcs) {
       const g = new THREE.Group();
       g.position.set(n.x, n.y, n.z);
       g.rotation.y = n.yaw;
-
-      const legs = new THREE.Mesh(box, legMat);
-      legs.position.y = 0.38;
-      legs.scale.set(0.36, 0.76, 0.22);
-      const top = new THREE.Mesh(box, new THREE.MeshStandardMaterial({ color: n.topColor, roughness: 0.8 }));
-      top.position.y = 1.06;
-      top.scale.set(0.46, 0.62, 0.26);
-      const head = new THREE.Mesh(box, skinMat);
-      head.position.y = 1.54;
-      head.scale.set(0.28, 0.28, 0.28);
-      const hair = new THREE.Mesh(box, hairMat);
-      hair.position.set(0, 1.66, -0.02);
-      hair.scale.set(0.29, 0.1, 0.29);
 
       const ring = new THREE.Mesh(
         new THREE.RingGeometry(0.75, 1.0, 20),
@@ -140,11 +130,21 @@ export class MissionManager {
       );
       marker.position.y = 2.15;
 
-      g.add(legs, top, head, hair, ring, marker);
+      g.add(ring, marker);
       this.root.add(g);
       n.group = g;
       n.ring = ring;
       n.marker = marker;
+      n.setPose = null;
+
+      createRiggedHumanoid({ paletteIndex: paletteMap[n.id] ?? 1, height: 1.72 })
+        .then((h) => {
+          g.add(h.group);
+          n.setPose = h.setPose;
+        })
+        .catch((err) => {
+          console.warn(`[MissionManager] GLB NPC failed for ${n.id}:`, err);
+        });
     }
   }
 
@@ -211,10 +211,12 @@ export class MissionManager {
   update(dt, focusPos) {
     this.pulseTimer += dt;
     const pulse = 0.92 + Math.sin(this.pulseTimer * 4.2) * 0.12;
-    for (const n of this.npcs) {
+    for (let i = 0; i < this.npcs.length; i++) {
+      const n = this.npcs[i];
       n.ring.scale.set(pulse, pulse, 1);
       n.marker.rotation.y += dt * 1.9;
       n.marker.position.y = 2.15 + Math.sin(this.pulseTimer * 3.0 + n.x) * 0.12;
+      if (n.setPose) n.setPose('idle', this.pulseTimer * 2.0 + i * 1.7);
     }
 
     if (this.activeMission) {

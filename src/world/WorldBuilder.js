@@ -144,7 +144,7 @@ export class WorldBuilder {
 
     // Trees -> 3 draw calls instead of ~140!
     const trunkGeo = new THREE.CylinderGeometry(0.2, 0.32, 3.2, 6);
-    const puffGeo = new THREE.DodecahedronGeometry(1, 0); // Low-poly crisp shade canopy
+    const puffGeo = new THREE.SphereGeometry(1, 10, 8); // Smooth organic shade canopy
     this._flushBatch(this.batches.treeTrunks, trunkGeo, this.sharedMats.trunk, { castShadow: true });
     this._flushBatch(this.batches.treeCanopyA, puffGeo, this.sharedMats.leafA, { castShadow: true });
     this._flushBatch(this.batches.treeCanopyB, puffGeo, this.sharedMats.leafB, { castShadow: true });

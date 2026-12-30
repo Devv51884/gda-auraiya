@@ -6,6 +6,7 @@ import { TextureFactory } from '../world/TextureFactory.js';
 import { WorldBuilder } from '../world/WorldBuilder.js';
 import { ChunkManager } from '../world/ChunkManager.js';
 import { LandmarksBuilder, AURAIYA_LANDMARKS } from '../world/LandmarksBuilder.js';
+import { FlyoverBuilder } from '../world/FlyoverBuilder.js';
 import { GlbSceneManager } from '../world/GlbSceneManager.js';
 import { TrafficManager } from '../ai/TrafficManager.js';
 import { PedestrianManager } from '../ai/PedestrianManager.js';
@@ -13,6 +14,7 @@ import { MissionManager } from '../missions/MissionManager.js';
 import { Player } from '../entities/Player.js';
 import { FollowCamera } from '../entities/FollowCamera.js';
 import { Vehicle } from '../vehicles/Vehicle.js';
+import { DRIVABLE_VEHICLES } from '../vehicles/VehicleCatalog.js';
 import { PHYSICS_CONFIG, VEHICLE_CONFIG, INITIAL_PLAYER_STATE, STORAGE_KEYS } from '../config/constants.js';
 import { UIManager } from '../ui/UIManager.js';
 
@@ -165,6 +167,8 @@ export class Game {
     this.chunkManager = new ChunkManager(this.sceneManager.scene, this.physics, textures);
     this.landmarksBuilder = new LandmarksBuilder(this.sceneManager.scene, this.physics);
     this.landmarksBuilder.buildAll();
+    this.flyoverBuilder = new FlyoverBuilder(this.sceneManager.scene, this.physics);
+    this.flyoverBuilder.buildAll();
     this.glbSceneManager = new GlbSceneManager(this.sceneManager.scene, this.physics);
     this.ui.initMinimap(mapData, this.chunkManager);
     this.ui.setCityData(this.chunkManager.getOsmData(), this.chunkManager.getCityPois());
@@ -178,9 +182,13 @@ export class Game {
     this.pedManager.setDensity(density);
     this.missionManager = new MissionManager(this.sceneManager.scene);
 
-    this.ui.setLoadingProgress(0.95, 'Spawning player & Suzuki WagonR...');
+    this.ui.setLoadingProgress(0.95, 'Spawning player & drivable vehicle fleet...');
     this.player = new Player(this.sceneManager.scene, this.physics);
-    this.vehicle = new Vehicle(this.sceneManager.scene, this.physics, undefined, mapData.sidewalks || []);
+    const elevSampler = (x, z) => (this.flyoverBuilder ? this.flyoverBuilder.sampleElevation(x, z) : 0);
+    this.vehicles = DRIVABLE_VEHICLES.map(
+      (spec) => new Vehicle(this.sceneManager.scene, this.physics, spec.spawn, mapData.sidewalks || [], spec, elevSampler)
+    );
+    this.vehicle = this.vehicles[0]; // Default active reference (Suzuki WagonR)
     this.followCamera = new FollowCamera(this.sceneManager.camera, this.physics);
     this.followCamera.setBaseFov(this.settings.get('fov'));
     this.followCamera.snapToPlayer(this.player.position, this.player.facingYaw);
@@ -188,7 +196,7 @@ export class Game {
     this.chunkManager.update(this.player.position, this.settings.get('graphics'));
     this.physics.step(PHYSICS_CONFIG.fixedDt);
 
-    // Stream additional Drive GLB vehicles (bike, buses, Alto 800) & NPCs progressively without blocking startup
+    // Load non-drivable NPC GLBs (Police officer & NPC4)
     this.glbSceneManager.loadAllProgressively();
 
     // Expose read-only inspection snapshot for debugging/testing
@@ -335,27 +343,27 @@ export class Game {
     this._syncTelemetryAttrs(true);
   }
 
-  enterVehicle() {
+  enterVehicle(targetVehicle = null) {
     if (this.isDriving) return;
+    if (targetVehicle) this.vehicle = targetVehicle;
     this.isDriving = true;
     this.vehicle.isOccupied = true;
     this.input.resetWalkState();
     this.input.resetDriveTouch();
 
-    // Actually seat the player visibly inside the vehicle's RHD driver seat (do NOT hide!)
+    // Actually seat the player visibly inside the vehicle's driver/rider seat (do NOT hide!)
     const seatAnchor = this.vehicle.getDriverSeatAnchor();
     seatAnchor.add(this.player.root);
     this.player.root.position.set(0, 0, 0);
     this.player.root.rotation.set(0, 0, 0);
-    this.player.setSeated(true);
-    // Keep player physics body parked safely out of car sweep without hiding visual mesh
+    this.player.setSeated(true, this.vehicle.kind);
     this.player.controllerData.body.setTranslation({ x: this.vehicle.position.x, y: -15, z: this.vehicle.position.z }, true);
 
     this.followCamera.manualLookTimer = 99;
     this.followCamera.setDriveView('rear');
     this.ui.setDriveCameraLabel('rear');
     this.ui.setDrivingMode(true);
-    this.ui.showToast(`Entered ${this.vehicle.name}. W/Gas drive, C/CAM view, E/EXIT leave.`, 3200);
+    this.ui.showToast(`Driving ${this.vehicle.name}. W/Gas drive, C/CAM view, E/EXIT leave.`, 3200);
     this._syncTelemetryAttrs(true);
   }
 
@@ -381,11 +389,25 @@ export class Game {
     this._syncTelemetryAttrs(true);
   }
 
+  findNearestVehicle() {
+    if (!this.vehicles || this.vehicles.length === 0) return null;
+    let best = null;
+    let bestD = Infinity;
+    for (let i = 0; i < this.vehicles.length; i++) {
+      const v = this.vehicles[i];
+      const rad = v.kind === 'bus' ? 6.2 : VEHICLE_CONFIG.enterRadius + 0.6;
+      const d = Math.hypot(this.player.position.x - v.position.x, this.player.position.z - v.position.z);
+      if (d <= rad && d < bestD) {
+        bestD = d;
+        best = v;
+      }
+    }
+    return best;
+  }
+
   isPlayerNearVehicle() {
     if (this.isDriving) return false;
-    const dx = this.player.position.x - this.vehicle.position.x;
-    const dz = this.player.position.z - this.vehicle.position.z;
-    return Math.hypot(dx, dz) <= VEHICLE_CONFIG.enterRadius;
+    return Boolean(this.findNearestVehicle());
   }
 
   teleportToLocation(x, z, label = 'Location', yaw = 0) {
@@ -415,8 +437,9 @@ export class Game {
 
   detectZone(pos) {
     for (const lm of AURAIYA_LANDMARKS) {
-      if (['devkali_mandir', 'suditi_global_academy', 'jaypee_international_school'].includes(lm.id)) {
-        if (Math.hypot(pos.x - lm.x, pos.z - lm.z) < 95) return lm.name;
+      if (['devkali_mandir', 'suditi_global_academy', 'jaypee_international_school', 'jalaun_chauraha_flyover', 'sevadas_underpass', 'khanpur_bypass_osm', 'dayalpur_bypass_osm'].includes(lm.id)) {
+        const rad = lm.id.includes('flyover') || lm.id.includes('underpass') ? 55 : 95;
+        if (Math.hypot(pos.x - lm.x, pos.z - lm.z) < rad) return lm.name;
       }
     }
     if (this.chunkManager) return this.chunkManager.detectZone(pos);
@@ -444,6 +467,9 @@ export class Game {
     const cs = this.chunkManager ? this.chunkManager.getChunkStats() : null;
     if (force || d.mode !== this.mode) d.mode = this.mode;
     d.driving = String(this.isDriving);
+    d.vehiclesDrivable = String(this.vehicles ? this.vehicles.length : 1);
+    d.activeVehicle = this.vehicle.id || 'wagonr';
+    d.activeVehicleName = this.vehicle.name || 'Suzuki WagonR';
     d.preset = this.settings.get('graphics');
     d.trafficDensity = this.settings.get('trafficDensity') || 'low';
     d.wallet = String(this.wallet);
@@ -532,13 +558,16 @@ export class Game {
       if (interactPressed) {
         if (this.isDriving) {
           this.exitVehicle();
-        } else if (this.isPlayerNearVehicle()) {
-          this.ui.closeDialogue();
-          this.enterVehicle();
-        } else if (this.currentNpc) {
-          this.ui.openDialogue(this.currentNpc);
-        } else if (this.currentInteractable) {
-          this.ui.showToast(this.currentInteractable.message, 5200);
+        } else {
+          const nearVeh = this.findNearestVehicle();
+          if (nearVeh) {
+            this.ui.closeDialogue();
+            this.enterVehicle(nearVeh);
+          } else if (this.currentNpc) {
+            this.ui.openDialogue(this.currentNpc);
+          } else if (this.currentInteractable) {
+            this.ui.showToast(this.currentInteractable.message, 5200);
+          }
         }
       }
 
@@ -577,7 +606,7 @@ export class Game {
       const alpha = this.accumulator / fixedDt;
       this.vehicle.syncVisual(alpha);
       if (this.isDriving) {
-        this.player.updateSeated(dt, this.vehicle.steerAngle);
+        this.player.updateSeated(dt, this.vehicle.steerAngle, this.vehicle.kind);
       }
 
       const focusPos = this.isDriving ? this.vehicle.root.position : this.player.position;
@@ -624,11 +653,11 @@ export class Game {
       // Update fast HUD values (speedometer / interact prompt) smoothly
       this.currentNpc = this.isDriving || !this.missionManager ? null : this.missionManager.findNearestNpc(this.player.position);
       this.currentInteractable = this.isDriving ? null : this.worldBuilder.findNearestInteractable(this.player.position);
-      const nearCarNow = this.isPlayerNearVehicle();
+      const nearCarNow = this.isDriving ? null : this.findNearestVehicle();
       const prompt = this.isDriving
         ? null
         : nearCarNow
-          ? { label: `Enter ${this.vehicle.name}` }
+          ? { label: `Enter ${nearCarNow.name}` }
           : this.currentNpc
             ? { label: `Talk to ${this.currentNpc.name}` }
             : this.currentInteractable;

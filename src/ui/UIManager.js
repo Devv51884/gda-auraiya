@@ -65,7 +65,7 @@ export class UIManager {
             </button>
           </div>
           <div class="menu-meta">
-            <span>Milestone 4 &bull; Living City: AI Traffic, NPCs &amp; Missions</span>
+            <span>Milestone 6 &bull; Real Auraiya GLB World &bull; Drive Fleet &bull; Flyovers &amp; Landmarks</span>
             <span>Data &copy; OpenStreetMap contributors (ODbL 1.0)</span>
           </div>
         </div>

@@ -25,22 +25,22 @@ export const WORLD_BOUNDS = {
   halfSize: 160, // Stylized Subhash Chowk starter core hub (kept intact)
   roadElevation: 0.02,
   sidewalkHeight: 0.16,
-  // Real OpenStreetMap Auraiya City Expansion playable sector
+  // Real OpenStreetMap Auraiya City Expansion playable sector (M6 expanded!)
   city: {
-    minX: -1360,
-    maxX: 1040,
-    minZ: -880,
-    maxZ: 1040,
+    minX: -2800,
+    maxX: 3200,
+    minZ: -2700,
+    maxZ: 4200,
   },
 };
 
 export const CHUNK_CONFIG = {
   size: 180,
-  colliderRadius: 1, // Keep Rapier colliders active only in immediate 3x3 ring (fast physics!)
+  colliderRadius: 1, // Keep Rapier colliders active in immediate 3x3 ring (fast physics)
   renderRadius: {
     low: 1,    // 3x3 chunks (max 9) for stable 45-60 FPS on POCO X6 5G
-    medium: 2, // 5x5 chunks with LOD-low outer ring
-    high: 2,   // 5x5 chunks with richer LOD
+    medium: 2, // 5x5 chunks
+    high: 3,   // 7x7 chunks on high preset
   },
 };
 

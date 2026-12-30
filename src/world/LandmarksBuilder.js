@@ -122,6 +122,58 @@ export const AURAIYA_LANDMARKS = [
     note: 'OSM verified village',
   },
   {
+    id: 'jalaun_chauraha_flyover',
+    name: 'Jalaun Chauraha & Flyover',
+    lat: 26.46713,
+    lon: 79.5125,
+    spawnX: 0,
+    spawnZ: -94,
+    yaw: Math.PI,
+    category: 'junction',
+    verified: false,
+    playable: true,
+    note: 'Photo-referenced NH-19 flyover, yellow piers & देवकली मंदिर board',
+  },
+  {
+    id: 'sevadas_underpass',
+    name: 'Shri Sevadas Porwal Marg',
+    lat: 26.46713,
+    lon: 79.51305,
+    spawnX: 52,
+    spawnZ: -102,
+    yaw: Math.PI,
+    category: 'junction',
+    verified: false,
+    playable: true,
+    note: 'Photo-referenced service road & box culvert underpass',
+  },
+  {
+    id: 'khanpur_bypass_osm',
+    name: 'NH-19 Khanpur Bypass Bridge',
+    lat: 26.45431,
+    lon: 79.51382,
+    spawnX: 132,
+    spawnZ: 1335,
+    yaw: Math.PI,
+    category: 'junction',
+    verified: true,
+    playable: true,
+    note: 'OSM bridge ways 874503894 / 874503895 on NH-19',
+  },
+  {
+    id: 'dayalpur_bypass_osm',
+    name: 'NH-19 Dayalpur Bypass',
+    lat: 26.46463,
+    lon: 79.49992,
+    spawnX: -1254,
+    spawnZ: 185,
+    yaw: Math.PI,
+    category: 'junction',
+    verified: true,
+    playable: true,
+    note: 'OSM bridge ways 874503914 / 874503915 on NH-19',
+  },
+  {
     id: 'sarai_ajitmal',
     name: 'Sarai Ajitmal',
     lat: 26.5548,
@@ -464,7 +516,7 @@ export class LandmarksBuilder {
     for (const px of [-5.2, -3.6, 3.6, 5.2]) {
       const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.35, 0.65, 8), potMat);
       pot.position.set(px, 0.35, -3.5);
-      const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.55, 0), plantMat);
+      const bush = new THREE.Mesh(new THREE.SphereGeometry(0.55, 8, 6), plantMat);
       bush.position.set(px, 1.0, -3.5);
       g.add(pot, bush);
     }

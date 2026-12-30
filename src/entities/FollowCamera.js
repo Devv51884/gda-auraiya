@@ -146,12 +146,12 @@ export class FollowCamera {
       this.pitch = THREE.MathUtils.lerp(this.pitch, CAMERA_CONFIG.drivePitch, alignAlpha * 0.65);
     }
 
-    // Smooth mode transition for target height and chase distance
+    // Smooth mode transition for target height and chase distance (per vehicle type!)
     const goalHeight = isDriving
-      ? CAMERA_CONFIG.driveHeightOffset
+      ? (vehicle?.spec?.cameraHeight || CAMERA_CONFIG.driveHeightOffset)
       : CAMERA_CONFIG.targetHeightOffset;
     const goalDist = isDriving
-      ? CAMERA_CONFIG.driveDistance
+      ? (vehicle?.spec?.cameraDist || CAMERA_CONFIG.driveDistance)
       : CAMERA_CONFIG.defaultDistance;
     const modeBlend = 1 - Math.exp(-6.5 * dt);
     this.currentHeightOffset += (goalHeight - this.currentHeightOffset) * modeBlend;

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { TRAFFIC_DENSITY_PRESETS } from '../config/constants.js';
+import { assetLoader } from '../core/AssetLoader.js';
 
 /**
  * Closed-loop lane routes in the Subhash Chowk hub (India left-hand driving)
@@ -95,6 +96,7 @@ export class TrafficManager {
     this._initSharedAssets();
     this._spawnPool();
     this.setDensity('low');
+    this._upgradeTrafficToGlb();
   }
 
   _addOsmHighwayRoutes() {
@@ -302,8 +304,64 @@ export class TrafficManager {
         speed: sp.speed * 0.5,
         braking: false,
         enabled: false,
+        colorIdx: sp.color ?? i,
       });
     });
+  }
+
+  async _upgradeTrafficToGlb() {
+    // Only upgrade bikes (17 meshes, 13k tris) + 1 Indian Blue Bus to GLB in moving traffic
+    // so mobile Adreno 710 stays smooth; all 6 drivable fleet vehicles remain full real GLBs!
+    const modelSpecs = {
+      bike: { url: './models/vehicles/motorcycles/suzuki_gsxr750.glb', targetLen: 2.05, rotateY: 0, maxCount: 2 },
+      bus: { url: './models/vehicles/buses/indian_blue_bus.glb', targetLen: 8.8, rotateY: 0, maxCount: 1 },
+    };
+
+    for (const [type, spec] of Object.entries(modelSpecs)) {
+      try {
+        const gltf = await assetLoader.loadGLB(spec.url);
+        let upgraded = 0;
+        for (const v of this.vehicles) {
+          if (v.type !== type || upgraded >= spec.maxCount) continue;
+          upgraded += 1;
+          const clone = gltf.scene.clone(true);
+          clone.traverse((obj) => {
+            if (obj.isMesh) {
+              obj.castShadow = false;
+              obj.receiveShadow = false;
+            }
+          });
+          const mount = new THREE.Group();
+          const rot = new THREE.Group();
+          rot.rotation.y = spec.rotateY;
+          rot.add(clone);
+          mount.add(rot);
+
+          mount.updateMatrixWorld(true);
+          const b1 = new THREE.Box3().setFromObject(mount);
+          const s1 = b1.getSize(new THREE.Vector3());
+          if (s1.x > s1.z * 1.35) {
+            rot.rotation.y += Math.PI * 0.5;
+            mount.updateMatrixWorld(true);
+          }
+          const b2 = new THREE.Box3().setFromObject(mount);
+          const s2 = b2.getSize(new THREE.Vector3());
+          if (s2.z > 0.05) clone.scale.multiplyScalar(spec.targetLen / s2.z);
+          mount.updateMatrixWorld(true);
+          const b3 = new THREE.Box3().setFromObject(mount);
+          const c3 = b3.getCenter(new THREE.Vector3());
+          rot.position.x -= c3.x;
+          rot.position.z -= c3.z;
+          rot.position.y -= b3.min.y;
+
+          while (v.group.children.length > 0) v.group.remove(v.group.children[0]);
+          v.group.add(mount);
+          v.brakeMeshes = [];
+        }
+      } catch (err) {
+        console.warn(`[TrafficManager] Keeping procedural fallback for AI ${type}:`, err);
+      }
+    }
   }
 
   setDensity(key) {

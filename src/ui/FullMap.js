@@ -58,7 +58,7 @@ export class FullMap {
       this.roadLayer = L.layerGroup().addTo(this.map);
       if (osmData?.roads) {
         for (const r of osmData.roads) {
-          const latlngs = (r.points || []).map(([wx, wz]) => {
+          const latlngs = (r.pts || r.points || []).map(([wx, wz]) => {
             const { lat, lon } = worldToLatLon(wx, wz);
             return [lat, lon];
           });

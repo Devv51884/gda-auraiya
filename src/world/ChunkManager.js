@@ -102,9 +102,9 @@ export class ChunkManager {
       unitBox: new THREE.BoxGeometry(1, 1, 1),
       unitPlane: new THREE.PlaneGeometry(1, 1),
       unitDisk: new THREE.CircleGeometry(1, 14),
-      trunk: new THREE.CylinderGeometry(0.18, 0.28, 3.0, 6),
-      canopy: new THREE.DodecahedronGeometry(1, 0),
-      pole: new THREE.CylinderGeometry(0.08, 0.13, 6.2, 6),
+      trunk: new THREE.CylinderGeometry(0.18, 0.28, 3.0, 8),
+      canopy: new THREE.SphereGeometry(1, 10, 8),
+      pole: new THREE.CylinderGeometry(0.08, 0.13, 6.2, 8),
       tank: new THREE.CylinderGeometry(0.62, 0.62, 1.2, 8),
       pillar: new THREE.CylinderGeometry(0.16, 0.18, 4.6, 8),
     };
