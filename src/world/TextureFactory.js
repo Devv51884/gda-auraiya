@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getPbrMaps } from './PbrTextures.js';
 
 /**
  * Generates repeatable procedural PBR CanvasTextures for asphalt roads,
@@ -71,9 +72,13 @@ export class TextureFactory {
     this._seededNoise(ctx, size, size, 108, 0.14);
 
     const map = this._configure(new THREE.CanvasTexture(canvas), 26, 26, true);
+    const pbr = getPbrMaps('dirt', { color: '#7e7d5a', size: 128, rx: 26, ry: 26, seed: 108 });
     const mat = new THREE.MeshStandardMaterial({
       map,
-      roughness: 0.96,
+      normalMap: pbr.normalMap,
+      normalScale: new THREE.Vector2(0.18, 0.18),
+      roughnessMap: pbr.roughnessMap,
+      roughness: 1.0,
       metalness: 0.0,
     });
     this.cache.set('ground', mat);
@@ -91,22 +96,22 @@ export class TextureFactory {
       canvas.height = size;
       const ctx = canvas.getContext('2d');
 
-      ctx.fillStyle = '#2d3138';
+      ctx.fillStyle = '#383d46';
       ctx.fillRect(0, 0, size, size);
 
       // Subtle tire wear bands
       const grad = ctx.createLinearGradient(0, 0, size, 0);
-      grad.addColorStop(0.0, 'rgba(18,20,24,0.3)');
-      grad.addColorStop(0.25, 'rgba(65,69,76,0.16)');
-      grad.addColorStop(0.5, 'rgba(20,22,26,0.22)');
-      grad.addColorStop(0.75, 'rgba(65,69,76,0.16)');
-      grad.addColorStop(1.0, 'rgba(18,20,24,0.3)');
+      grad.addColorStop(0.0, 'rgba(18,20,24,0.22)');
+      grad.addColorStop(0.25, 'rgba(72,76,84,0.14)');
+      grad.addColorStop(0.5, 'rgba(20,22,26,0.16)');
+      grad.addColorStop(0.75, 'rgba(72,76,84,0.14)');
+      grad.addColorStop(1.0, 'rgba(18,20,24,0.22)');
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, size, size);
 
       // Aggregate speckles + micro cracks
-      this._seededNoise(ctx, size, size, 991, 0.18);
-      ctx.strokeStyle = 'rgba(15,17,20,0.35)';
+      this._seededNoise(ctx, size, size, 991, 0.14);
+      ctx.strokeStyle = 'rgba(15,17,20,0.28)';
       ctx.lineWidth = 1;
       for (let i = 0; i < 6; i++) {
         ctx.beginPath();
@@ -126,10 +131,14 @@ export class TextureFactory {
 
     const baseCanvas = this.cache.get('asphalt_base');
     const map = this._configure(new THREE.CanvasTexture(baseCanvas), repeatX, repeatY, true);
+    const pbr = getPbrMaps('asphalt', { color: '#383d46', size: 128, rx: repeatX, ry: repeatY, seed: 44 });
     const mat = new THREE.MeshStandardMaterial({
       map,
-      roughness: 0.86,
-      metalness: 0.04,
+      normalMap: pbr.normalMap,
+      normalScale: new THREE.Vector2(0.24, 0.24),
+      roughnessMap: pbr.roughnessMap,
+      roughness: 1.0,
+      metalness: 0.0,
       polygonOffset: true,
       polygonOffsetFactor: -1,
     });
@@ -148,7 +157,7 @@ export class TextureFactory {
       canvas.height = size;
       const ctx = canvas.getContext('2d');
 
-      ctx.fillStyle = '#aba69c';
+      ctx.fillStyle = '#b4aea3';
       ctx.fillRect(0, 0, size, size);
 
       // Interlocking concrete paver grid
@@ -156,13 +165,13 @@ export class TextureFactory {
       const step = size / tiles;
       for (let gx = 0; gx < tiles; gx++) {
         for (let gy = 0; gy < tiles; gy++) {
-          const tint = ((gx + gy) % 2 === 0 ? 8 : -7);
-          const v = 166 + tint;
+          const tint = ((gx + gy) % 2 === 0 ? 6 : -5);
+          const v = 172 + tint;
           ctx.fillStyle = `rgb(${v + 4}, ${v}, ${v - 8})`;
           ctx.fillRect(gx * step + 2, gy * step + 2, step - 4, step - 4);
         }
       }
-      ctx.strokeStyle = 'rgba(70,66,58,0.45)';
+      ctx.strokeStyle = 'rgba(70,66,58,0.32)';
       ctx.lineWidth = 2;
       for (let i = 0; i <= tiles; i++) {
         ctx.beginPath();
@@ -174,15 +183,19 @@ export class TextureFactory {
         ctx.lineTo(size, i * step);
         ctx.stroke();
       }
-      this._seededNoise(ctx, size, size, 307, 0.12);
+      this._seededNoise(ctx, size, size, 307, 0.10);
       this.cache.set('sidewalk_base', canvas);
     }
 
     const baseCanvas = this.cache.get('sidewalk_base');
     const map = this._configure(new THREE.CanvasTexture(baseCanvas), repeatX, repeatY, true);
+    const pbr = getPbrMaps('paver', { color: '#b4aea3', size: 128, rx: repeatX, ry: repeatY, seed: 307 });
     const mat = new THREE.MeshStandardMaterial({
       map,
-      roughness: 0.9,
+      normalMap: pbr.normalMap,
+      normalScale: new THREE.Vector2(0.26, 0.26),
+      roughnessMap: pbr.roughnessMap,
+      roughness: 1.0,
       metalness: 0.0,
     });
     this.cache.set(key, mat);
@@ -326,9 +339,13 @@ export class TextureFactory {
     this._seededNoise(ctx, w, h, seed * 73 + 11, 0.11);
 
     const map = this._configure(new THREE.CanvasTexture(canvas), 1, 1, true);
+    const pbr = getPbrMaps(hasShopGround ? 'facade_shop' : 'facade_res', { color: paletteHex, size: 128, seed });
     const mat = new THREE.MeshStandardMaterial({
       map,
-      roughness: 0.88,
+      normalMap: pbr.normalMap,
+      normalScale: new THREE.Vector2(0.9, 0.9),
+      roughnessMap: pbr.roughnessMap,
+      roughness: 1.0,
       metalness: 0.04,
     });
     this.cache.set(key, mat);

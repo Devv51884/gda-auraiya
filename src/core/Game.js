@@ -606,7 +606,7 @@ export class Game {
       const alpha = this.accumulator / fixedDt;
       this.vehicle.syncVisual(alpha);
       if (this.isDriving) {
-        this.player.updateSeated(dt, this.vehicle.steerAngle, this.vehicle.kind);
+        this.player.updateSeated(dt, this.vehicle.steerAngle, this.vehicle.kind, this.vehicle);
       }
 
       const focusPos = this.isDriving ? this.vehicle.root.position : this.player.position;

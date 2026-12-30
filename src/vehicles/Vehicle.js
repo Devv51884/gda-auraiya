@@ -89,15 +89,22 @@ export class Vehicle {
     this.root = new THREE.Group();
     this.root.name = `vehicle_${this.id}`;
 
-    const shadowW = this.kind === 'motorcycle' ? 1.1 : this.kind === 'bus' ? 2.9 : 2.3;
-    const shadowL = this.spec.targetLength + 0.5;
+    const shadowW = this.kind === 'motorcycle' ? 0.58 : this.kind === 'bus' ? 2.65 : 2.1;
+    const shadowL = this.spec.targetLength + (this.kind === 'motorcycle' ? 0.15 : 0.45);
     const shadow = new THREE.Mesh(
       new THREE.PlaneGeometry(shadowW, shadowL),
-      new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.34, depthWrite: false })
+      new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.32, depthWrite: false })
     );
     shadow.rotation.x = -Math.PI / 2;
-    shadow.position.y = 0.04;
+    shadow.position.y = 0.035;
     this.root.add(shadow);
+    this.steeringPivot = null;
+    this.steeringCenterLocal = this.spec.steeringFallback ? new THREE.Vector3(...this.spec.steeringFallback.pos) : null;
+    this.steeringRadius = this.spec.steeringFallback?.radius || 0.19;
+    this.driveSide = this.spec.driveSide || 'RHD';
+    this.autoBarPivot = null;
+    this._gripTmpL = new THREE.Vector3();
+    this._gripTmpR = new THREE.Vector3();
 
     this.chassisGroup = new THREE.Group();
     this.root.add(this.chassisGroup);
@@ -161,10 +168,13 @@ export class Vehicle {
       tl.position.set(sx, 0.66, -1.31);
       parent.add(tl);
     }
-    // Handlebar
+    // Steerable handlebar
+    this.autoBarPivot = new THREE.Group();
+    this.autoBarPivot.position.set(0, 0.98, 0.65);
     const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.62, 6), chromeMat);
     bar.rotation.z = Math.PI * 0.5;
-    bar.position.set(0, 0.98, 0.65);
+    this.autoBarPivot.add(bar);
+    parent.add(this.autoBarPivot);
 
     // 3 real spinning wheels (1 front steerable, 2 rear)
     const wheelGeo = new THREE.CylinderGeometry(0.23, 0.23, 0.14, 14);
@@ -186,7 +196,7 @@ export class Vehicle {
       if (wc.front) this.frontWheelPivots.push(sp);
     }
 
-    parent.add(rearBody, yellowBelt, frontCowl, noseCap, canopy, windshield, hl, bar);
+    parent.add(rearBody, yellowBelt, frontCowl, noseCap, canopy, windshield, hl);
   }
 
   _buildCarFallback(parent) {
@@ -265,7 +275,7 @@ export class Vehicle {
           }
         });
 
-        // Auto-orient vehicle so longest horizontal axis runs along Z
+        // Auto-orient vehicle so longest horizontal axis runs along Z (skip if already fixed by rotateY!)
         modelRotate.rotation.y = this.spec.rotateY || 0;
         mount.updateMatrixWorld(true);
         const rawBox = new THREE.Box3().setFromObject(mount);
@@ -290,45 +300,122 @@ export class Vehicle {
         modelRotate.position.y -= b3.min.y;
         mount.updateMatrixWorld(true);
 
-        // WagonR exact wheel pivot reparenting
-        const wheelNodes = [];
-        model.traverse((n) => {
-          const nm = n.name || '';
-          if (/^wheel(\.?\d{3})?$/i.test(nm) && n.children && n.children.length > 0) {
-            wheelNodes.push(n);
-          }
-        });
-
+        // Bind real GLB wheel pivots across ALL 5 vehicles!
         const glbWheelsRoot = new THREE.Group();
         const glbWheelMeshes = [];
         const glbFrontWheelPivots = [];
-        if (wheelNodes.length === 4) {
-          for (const wn of wheelNodes) {
-            const wCenter = new THREE.Box3().setFromObject(wn).getCenter(new THREE.Vector3());
-            const sp = new THREE.Group();
-            sp.position.copy(wCenter);
-            const spin = new THREE.Group();
-            sp.add(spin);
-            glbWheelsRoot.add(sp);
-            glbWheelsRoot.updateMatrixWorld(true);
-            spin.attach(wn);
-            glbWheelMeshes.push(spin);
-            if (wCenter.z > 0) glbFrontWheelPivots.push(sp);
+        const attachWheelGroup = (nodes, center, isFront) => {
+          const sp = new THREE.Group();
+          sp.position.copy(center);
+          const spin = new THREE.Group();
+          sp.add(spin);
+          glbWheelsRoot.add(sp);
+          glbWheelsRoot.updateMatrixWorld(true);
+          for (const n of nodes) spin.attach(n);
+          glbWheelMeshes.push(spin);
+          if (isFront) glbFrontWheelPivots.push(sp);
+        };
+
+        if (this.id === 'gsxr750') {
+          const frontParts = [];
+          const rearParts = [];
+          model.traverse((n) => {
+            if (/^Wheel_F_(tyres|rims)$/i.test(n.name || '')) frontParts.push(n);
+            else if (/^Wheel_B_(tyres|rims)$/i.test(n.name || '')) rearParts.push(n);
+          });
+          if (frontParts.length) {
+            const fb = new THREE.Box3();
+            frontParts.forEach((p) => fb.union(new THREE.Box3().setFromObject(p)));
+            attachWheelGroup(frontParts, fb.getCenter(new THREE.Vector3()), true);
+          }
+          if (rearParts.length) {
+            const rb = new THREE.Box3();
+            rearParts.forEach((p) => rb.union(new THREE.Box3().setFromObject(p)));
+            attachWheelGroup(rearParts, rb.getCenter(new THREE.Vector3()), false);
+          }
+        } else if (this.id === 'indian_blue_bus') {
+          const names = ['Wheel_FL_Steer_5', 'Wheel_FR_Steer_7', 'Wheel_RL_8', 'Wheel_RR_9'];
+          for (const targetName of names) {
+            const wn = model.getObjectByName(targetName);
+            if (wn) {
+              const wc = new THREE.Box3().setFromObject(wn).getCenter(new THREE.Vector3());
+              attachWheelGroup([wn], wc, wc.z > 0);
+            }
+          }
+        } else if (this.id === 'town_bus') {
+          // Single front axle (Object_10/11) and dual rear axle (Object_12/13/14/15)
+          for (const name of ['Object_10', 'Object_11']) {
+            const wn = model.getObjectByName(name);
+            if (wn) {
+              const wc = new THREE.Box3().setFromObject(wn).getCenter(new THREE.Vector3());
+              attachWheelGroup([wn], wc, wc.z > 0);
+            }
+          }
+          const rearParts = ['Object_12', 'Object_13', 'Object_14', 'Object_15']
+            .map((nm) => model.getObjectByName(nm))
+            .filter(Boolean);
+          if (rearParts.length) {
+            const rb = new THREE.Box3();
+            rearParts.forEach((p) => rb.union(new THREE.Box3().setFromObject(p)));
+            attachWheelGroup(rearParts, rb.getCenter(new THREE.Vector3()), false);
+          }
+        } else {
+          // WagonR & Alto 800 (/^wheel(\.?\d{3})?$/i)
+          const wheelNodes = [];
+          model.traverse((n) => {
+            const nm = n.name || '';
+            if (/^wheel(\.?\d{3})?$/i.test(nm) && n.children && n.children.length > 0) {
+              wheelNodes.push(n);
+            }
+          });
+          if (wheelNodes.length === 4) {
+            for (const wn of wheelNodes) {
+              const wCenter = new THREE.Box3().setFromObject(wn).getCenter(new THREE.Vector3());
+              attachWheelGroup([wn], wCenter, wCenter.z > 0);
+            }
           }
         }
 
-        // Seat anchor using exact steering wheel center for WagonR, else spec offset
-        let seatPos = new THREE.Vector3(...(this.spec.seatOffset || [-0.32, 0.34, 0.06]));
-        if (this.id === 'wagonr') {
-          model.traverse((n) => {
-            if (n.name === 'steering_ok' || n.name === 'steeringok') {
-              const sb = new THREE.Box3().setFromObject(n);
-              if (!sb.isEmpty()) {
-                const sc = sb.getCenter(new THREE.Vector3());
-                seatPos.set(sc.x, 0.34, sc.z - 0.42);
-              }
-            }
-          });
+        // Auto-detect real steering wheel node for WagonR, Alto 800 & Indian Blue Bus (supports BOTH RHD & LHD!)
+        let seatPos = new THREE.Vector3(...(this.spec.seatOffset || [-0.32, 0.34, -0.06]));
+        let steeringNode = null;
+        model.traverse((n) => {
+          if (steeringNode) return;
+          const nm = n.name || '';
+          if (
+            (this.id === 'wagonr' && (nm === 'steering_ok' || nm === 'steeringok')) ||
+            (this.id === 'alto800' && nm === 'steering') ||
+            (this.id === 'indian_blue_bus' && nm === 'SteeringWheel_Pivot_11') ||
+            (this.kind === 'car' && /^steering(_ok|ok|_wheel)?$/i.test(nm) && n.children?.length > 0)
+          ) {
+            steeringNode = n;
+          }
+        });
+
+        if (steeringNode) {
+          const sb = new THREE.Box3().setFromObject(steeringNode);
+          if (!sb.isEmpty()) {
+            const sc = sb.getCenter(new THREE.Vector3());
+            const sz = sb.getSize(new THREE.Vector3());
+            // Auto-detect RHD (x < 0 in +Z-forward local space) vs LHD (x > 0)!
+            this.driveSide = sc.x < -0.05 ? 'RHD' : sc.x > 0.05 ? 'LHD' : 'CENTER';
+            this.steeringCenterLocal = sc.clone();
+            this.steeringRadius = THREE.MathUtils.clamp(Math.max(sz.x, sz.y) * 0.44, 0.16, 0.28);
+            const seatBack = this.kind === 'bus' ? 0.50 : 0.44;
+            const seatDrop = this.kind === 'bus' ? 0.72 : 0.71;
+            seatPos.set(sc.x, sc.y - seatDrop, sc.z - seatBack);
+
+            // Wrap real GLB steering wheel in a centered pivot so it rotates smoothly with steerAngle!
+            const sPivot = new THREE.Group();
+            sPivot.name = `steering_pivot_${this.id}`;
+            sPivot.position.copy(sc);
+            // Tilt steering column roughly toward driver face (~26° on cars, ~36° on buses)
+            sPivot.rotation.x = this.kind === 'bus' ? 0.62 : 0.46;
+            mount.add(sPivot);
+            mount.updateMatrixWorld(true);
+            sPivot.attach(steeringNode);
+            this.steeringPivot = sPivot;
+          }
         }
 
         this.glbWheelMeshes = glbWheelMeshes;
@@ -360,10 +447,63 @@ export class Vehicle {
     if (this.driverSeatAnchor) return this.driverSeatAnchor;
     if (!this.fallbackSeatAnchor) {
       this.fallbackSeatAnchor = new THREE.Group();
-      this.fallbackSeatAnchor.position.set(...(this.spec.seatOffset || [-0.34, 0.30, 0.0]));
+      this.fallbackSeatAnchor.position.set(...(this.spec.seatOffset || [-0.32, 0.30, -0.06]));
       this.chassisGroup.add(this.fallbackSeatAnchor);
     }
     return this.fallbackSeatAnchor;
+  }
+
+  /**
+   * Returns LIVE world-space target positions for player's LEFT and RIGHT hands
+   * (rotating steering wheel rim for RHD/LHD cars & buses, or steering handlebar grips
+   * for GSX-R750 motorcycle and UP auto-rickshaw!).
+   */
+  getHandGripTargetsWorld(outLeft, outRight) {
+    const parent = this.glbChassisPivot || this.chassisGroup;
+    parent.updateMatrixWorld(true);
+
+    if (this.kind === 'motorcycle' || this.kind === 'auto') {
+      const hg = this.spec.handGrips || { left: [0.27, 0.92, 0.32], right: [-0.27, 0.92, 0.32], pivot: [0, 0.92, 0.36] };
+      const px = hg.pivot[0];
+      const py = hg.pivot[1];
+      const pz = hg.pivot[2];
+      const ang = this.steerAngle * 0.72;
+      const cs = Math.cos(ang);
+      const sn = Math.sin(ang);
+      const rotPt = (pt, out) => {
+        const dx = pt[0] - px;
+        const dz = pt[2] - pz;
+        out.set(px + dx * cs + dz * sn, pt[1], pz - dx * sn + dz * cs);
+        parent.localToWorld(out);
+      };
+      rotPt(hg.left, outLeft);
+      rotPt(hg.right, outRight);
+      return true;
+    }
+
+    if (this.steeringCenterLocal) {
+      const c = this.steeringCenterLocal;
+      const r = this.steeringRadius || 0.19;
+      // Rotate left (+X) & right (-X) grip points on tilted steering wheel plane by steerAngle!
+      const wheelRot = this.steerAngle * 2.1;
+      const tilt = this.kind === 'bus' ? 0.62 : 0.46;
+      const cs = Math.cos(wheelRot);
+      const sn = Math.sin(wheelRot);
+      const sinT = Math.sin(tilt);
+      const cosT = Math.cos(tilt);
+      const rimPt = (sideSign, out) => {
+        // Rim local vector before tilt: (sideSign * r * cos, sideSign * r * sin, 0)
+        const lx = sideSign * r * cs;
+        const ly = sideSign * r * sn;
+        // Tilt around X so top of steering wheel tilts toward driver (-Z)
+        out.set(c.x + lx, c.y + ly * cosT, c.z - ly * sinT);
+        parent.localToWorld(out);
+      };
+      rimPt(1, outLeft);   // Left hand grips +X side of wheel (facing +Z)
+      rimPt(-1, outRight); // Right hand grips -X side of wheel (facing +Z)
+      return true;
+    }
+    return false;
   }
 
   getSpeedKmh() {
@@ -602,6 +742,12 @@ export class Vehicle {
     const spinMeshes = this.glbWheelMeshes.length > 0 ? this.glbWheelMeshes : this.wheelMeshes;
     for (let i = 0; i < frontPivots.length; i++) frontPivots[i].rotation.y = this.steerAngle;
     for (let i = 0; i < spinMeshes.length; i++) spinMeshes[i].rotation.x = this.wheelSpin;
+    if (this.steeringPivot) {
+      this.steeringPivot.rotation.z = -this.steerAngle * 2.1;
+    }
+    if (this.autoBarPivot) {
+      this.autoBarPivot.rotation.y = this.steerAngle * 0.72;
+    }
   }
 
   syncMeshToPhysics() {

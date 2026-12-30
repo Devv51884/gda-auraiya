@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { WORLD_BOUNDS } from '../config/constants.js';
+import { makePbrMaterial } from './PbrTextures.js';
 
 /**
  * Builds the starter playable Auraiya city sector centered on Subhash Chowk
@@ -51,11 +52,11 @@ export class WorldBuilder {
     this.sharedMats = {
       whiteStripe: new THREE.MeshBasicMaterial({ color: '#e6e8ec' }),
       yellowStripe: new THREE.MeshBasicMaterial({ color: '#eab308' }),
-      median: new THREE.MeshStandardMaterial({ color: '#9ca3af', roughness: 0.92 }),
+      median: makePbrMaterial('concrete', { color: '#9ca3af', seed: 14, normalScale: 0.9 }),
       curbDark: new THREE.MeshStandardMaterial({ color: '#1f2937', roughness: 0.88 }),
       curbYellow: new THREE.MeshStandardMaterial({ color: '#d99b18', roughness: 0.8 }),
-      roof: new THREE.MeshStandardMaterial({ color: '#7a756c', roughness: 0.95 }),
-      parapet: new THREE.MeshStandardMaterial({ color: '#cbb99e', roughness: 0.92 }),
+      roof: makePbrMaterial('concrete', { color: '#7a756c', seed: 18, normalScale: 0.9 }),
+      parapet: makePbrMaterial('concrete', { color: '#cbb99e', seed: 22, normalScale: 0.85 }),
       tankDark: new THREE.MeshStandardMaterial({ color: '#1f2937', roughness: 0.58 }),
       tankLight: new THREE.MeshStandardMaterial({ color: '#d6d3cb', roughness: 0.58 }),
       pole: new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.48, metalness: 0.6 }),

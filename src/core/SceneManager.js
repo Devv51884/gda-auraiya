@@ -131,15 +131,15 @@ export class SceneManager {
     this.sunLight.castShadow = preset.shadowsEnabled;
     const mapSize = preset.shadowMapSize || 512;
     this.sunLight.shadow.mapSize.set(mapSize, mapSize);
-    this.sunLight.shadow.camera.near = 15;
-    this.sunLight.shadow.camera.far = 210;
-    const d = 48;
+    this.sunLight.shadow.camera.near = 10;
+    this.sunLight.shadow.camera.far = 230;
+    const d = 64;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
-    this.sunLight.shadow.bias = -0.0008;
-    this.sunLight.shadow.normalBias = 0.05;
+    this.sunLight.shadow.bias = -0.0005;
+    this.sunLight.shadow.normalBias = 0.04;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 

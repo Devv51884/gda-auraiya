@@ -11,6 +11,19 @@ const _tmpQ2 = new THREE.Quaternion();
 const _tmpParentQ = new THREE.Quaternion();
 const _tmpInvParentQ = new THREE.Quaternion();
 const _tmpRootQ = new THREE.Quaternion();
+const _ikS = new THREE.Vector3();
+const _ikE = new THREE.Vector3();
+const _ikH = new THREE.Vector3();
+const _ikDir = new THREE.Vector3();
+const _ikCur = new THREE.Vector3();
+const _ikPole = new THREE.Vector3();
+const _ikOrtho = new THREE.Vector3();
+const _ikWant = new THREE.Vector3();
+const _ikWorldQ = new THREE.Quaternion();
+const _ikDeltaQ = new THREE.Quaternion();
+const _ikParQ = new THREE.Quaternion();
+const _ikGripL = new THREE.Vector3();
+const _ikGripR = new THREE.Vector3();
 
 /**
  * Third-person articulated player entity powered by Rapier's KinematicCharacterController.
@@ -243,8 +256,10 @@ export class Player {
             head: this._findBone(model, 'Head_'),
             leftArm: this._findBone(model, 'LeftArm'),
             leftForeArm: this._findBone(model, 'LeftForeArm'),
+            leftHand: this._findBone(model, 'LeftHand_'),
             rightArm: this._findBone(model, 'RightArm'),
             rightForeArm: this._findBone(model, 'RightForeArm'),
+            rightHand: this._findBone(model, 'RightHand_'),
             leftUpLeg: this._findBone(model, 'LeftUpLeg'),
             leftLeg: this._findBone(model, 'LeftLeg'),
             rightUpLeg: this._findBone(model, 'RightUpLeg'),
@@ -303,6 +318,55 @@ export class Player {
     }
   }
 
+  _aimBoneDirWorld(bone, child, desiredWorldDir) {
+    if (!bone || !child || !bone.parent) return;
+    bone.updateMatrixWorld(true);
+    bone.getWorldPosition(_ikS);
+    child.getWorldPosition(_ikE);
+    _ikCur.subVectors(_ikE, _ikS);
+    if (_ikCur.lengthSq() < 1e-6 || desiredWorldDir.lengthSq() < 1e-6) return;
+    _ikCur.normalize();
+    _ikWant.copy(desiredWorldDir).normalize();
+    _ikDeltaQ.setFromUnitVectors(_ikCur, _ikWant);
+    bone.getWorldQuaternion(_ikWorldQ);
+    _ikWorldQ.premultiply(_ikDeltaQ);
+    bone.parent.getWorldQuaternion(_ikParQ).invert();
+    bone.quaternion.copy(_ikParQ.multiply(_ikWorldQ));
+    bone.updateMatrixWorld(true);
+  }
+
+  _solveArmIK(upper, fore, hand, targetWorld, poleWorldDir) {
+    if (!upper || !fore || !hand) return;
+    upper.updateMatrixWorld(true);
+    upper.getWorldPosition(_ikS);
+    fore.getWorldPosition(_ikE);
+    hand.getWorldPosition(_ikH);
+    const L1 = _ikE.distanceTo(_ikS);
+    const L2 = _ikH.distanceTo(_ikE);
+    if (L1 < 0.05 || L2 < 0.05) return;
+
+    _ikDir.subVectors(targetWorld, _ikS);
+    const rawD = _ikDir.length();
+    if (rawD < 1e-4) return;
+    const D = THREE.MathUtils.clamp(rawD, Math.abs(L1 - L2) + 0.01, L1 + L2 - 0.004);
+    _ikDir.divideScalar(rawD);
+
+    // Law of cosines angle for upper arm deflection toward pole vector (elbows down & slightly out!)
+    const cosA = THREE.MathUtils.clamp((L1 * L1 + D * D - L2 * L2) / (2 * L1 * D), -1, 1);
+    const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
+    _ikOrtho.copy(poleWorldDir).addScaledVector(_ikDir, -poleWorldDir.dot(_ikDir));
+    if (_ikOrtho.lengthSq() < 1e-5) _ikOrtho.set(0, -1, 0);
+    _ikOrtho.normalize();
+
+    _ikWant.copy(_ikDir).multiplyScalar(cosA).addScaledVector(_ikOrtho, sinA);
+    this._aimBoneDirWorld(upper, fore, _ikWant);
+
+    // Re-read elbow & aim forearm directly at target grip!
+    fore.getWorldPosition(_ikE);
+    _ikWant.subVectors(targetWorld, _ikE);
+    this._aimBoneDirWorld(fore, hand, _ikWant);
+  }
+
   setSeated(seated, vehicleKind = 'car') {
     this.isSeated = seated;
     this.seatedKind = vehicleKind || 'car';
@@ -312,7 +376,7 @@ export class Player {
     if (seated) {
       this.state = 'driving';
       this.root.visible = true;
-      this.updateSeated(1.0, 0, this.seatedKind);
+      this.updateSeated(1.0, 0, this.seatedKind, null);
     } else {
       this.root.position.set(this.position.x, this.position.y, this.position.z);
       this.root.rotation.set(0, this.facingYaw, 0);
@@ -320,21 +384,21 @@ export class Player {
     }
   }
 
-  updateSeated(dt, steerAngle = 0, vehicleKind = this.seatedKind || 'car') {
+  updateSeated(dt, steerAngle = 0, vehicleKind = this.seatedKind || 'car', vehicle = null) {
     if (!this.isSeated) return;
     this.seatPhase += dt * 1.8;
-    const idleBreath = Math.sin(this.seatPhase) * 0.015;
+    const idleBreath = Math.sin(this.seatPhase) * 0.014;
     const steerTurn = THREE.MathUtils.clamp(steerAngle * 0.55, -0.28, 0.28);
     const isMoto = vehicleKind === 'motorcycle';
 
     if (this.glbGroup && this.bones) {
       const b = Math.min(1, dt * 10);
       if (isMoto) {
-        // Sport-bike crouch: lean forward over fuel tank, straddle seat, arms lowered onto clip-on handlebars
+        // Sport-bike crouch: lean forward over fuel tank, straddle seat, thighs gripping tank
         this.glbGroup.position.set(0, -0.34, -0.04);
         this.glbGroup.rotation.set(0, 0, 0);
-        this._applyBoneDelta('spine', 0.28 + idleBreath, steerTurn * 0.35, b);
-        this._applyBoneDelta('spine1', 0.16, steerTurn * 0.25, b);
+        this._applyBoneDelta('spine', 0.26 + idleBreath, steerTurn * 0.30, b);
+        this._applyBoneDelta('spine1', 0.14, steerTurn * 0.20, b);
         this._applyBoneDelta('leftUpLeg', -0.96, 0.24, b);
         this._applyBoneDelta('rightUpLeg', -0.96, -0.24, b);
         this._applyBoneDelta('leftLeg', 1.42, 0, b);
@@ -347,18 +411,30 @@ export class Player {
         // Lower GLB slightly so hips sit directly on car/bus/auto seat cushion
         this.glbGroup.position.set(0, -0.32, 0);
         this.glbGroup.rotation.set(0, 0, 0);
-        this._applyBoneDelta('spine', -0.10 + idleBreath, steerTurn * 0.25, b);
-        this._applyBoneDelta('spine1', -0.04, steerTurn * 0.25, b);
-        // Thighs forward onto seat cushion, knees bent cleanly down into footwell
+        this._applyBoneDelta('spine', -0.06 + idleBreath, steerTurn * 0.18, b);
+        this._applyBoneDelta('spine1', -0.02, steerTurn * 0.16, b);
         this._applyBoneDelta('leftUpLeg', -1.48, 0.08, b);
         this._applyBoneDelta('rightUpLeg', -1.48, -0.08, b);
         this._applyBoneDelta('leftLeg', 1.44, 0, b);
         this._applyBoneDelta('rightLeg', 1.44, 0, b);
-        // Arms raised forward gripping steering wheel rim; react subtly to steering!
-        this._applyBoneDelta('leftArm', -1.04 - steerTurn * 0.24, -0.24, b);
-        this._applyBoneDelta('rightArm', -1.04 + steerTurn * 0.24, 0.24, b);
-        this._applyBoneDelta('leftForeArm', -0.52, 0, b);
-        this._applyBoneDelta('rightForeArm', -0.52, 0, b);
+        this._applyBoneDelta('leftArm', -0.92 - steerTurn * 0.22, -0.26, b);
+        this._applyBoneDelta('rightArm', -0.92 + steerTurn * 0.22, 0.26, b);
+        this._applyBoneDelta('leftForeArm', -0.35, 0, b);
+        this._applyBoneDelta('rightForeArm', -0.35, 0, b);
+      }
+
+      // Live 2-bone analytical IK: lock BOTH hands mathematically onto the exact rotating
+      // RHD/LHD steering wheel rim OR GSX-R750 / auto-rickshaw handlebar grips!
+      if (vehicle && this.bones.leftHand && this.bones.rightHand) {
+        if (vehicle.getHandGripTargetsWorld(_ikGripL, _ikGripR)) {
+          this.root.updateMatrixWorld(true);
+          this.root.getWorldQuaternion(_ikParQ);
+          // Elbow pole vectors point downward & slightly outward in vehicle/player local space
+          _ikPole.set(0.45, -1.0, -0.1).applyQuaternion(_ikParQ);
+          this._solveArmIK(this.bones.leftArm, this.bones.leftForeArm, this.bones.leftHand, _ikGripL, _ikPole);
+          _ikPole.set(-0.45, -1.0, -0.1).applyQuaternion(_ikParQ);
+          this._solveArmIK(this.bones.rightArm, this.bones.rightForeArm, this.bones.rightHand, _ikGripR, _ikPole);
+        }
       }
     } else if (this.bodyGroup) {
       // Fallback procedural seated pose

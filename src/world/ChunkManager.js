@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import osmData from './osm/auraiyaOsmData.json';
 import { CHUNK_CONFIG, WORLD_BOUNDS } from '../config/constants.js';
+import { makePbrMaterial } from './PbrTextures.js';
 
 function distToSegment(px, pz, x1, z1, x2, z2) {
   const dx = x2 - x1;
@@ -124,16 +125,15 @@ export class ChunkManager {
       yellowStripe: new THREE.MeshBasicMaterial({ color: '#eab308' }),
       divider: new THREE.MeshStandardMaterial({ color: '#9ca3af', roughness: 0.9 }),
       dividerCap: new THREE.MeshStandardMaterial({ color: '#d99b18', roughness: 0.8 }),
-      // Shared textured Indian facades (rolling shop shutters + residential doors + grilled windows!)
-      bldShopCream: this.tex.getFacadeMaterial('#e0ccb0', 3, true, 1),
-      bldShopOchre: this.tex.getFacadeMaterial('#d8b382', 2, true, 2),
-      bldShopSlate: this.tex.getFacadeMaterial('#c5d0d8', 3, true, 3),
-      bldResTerra: this.tex.getFacadeMaterial('#ca8e72', 2, false, 4),
-      bldResSage: this.tex.getFacadeMaterial('#b5c4b0', 2, false, 5),
-      bldResCream: this.tex.getFacadeMaterial('#e3d7c3', 3, false, 6),
-      // Clean architectural plaster for ExtrudeGeometry (avoids tiny world-meter UV window tiling!)
-      bldOsm: new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.78 }),
-      parapet: new THREE.MeshStandardMaterial({ color: '#bfa98d', roughness: 0.92 }),
+      // Full PBR Indian facades with procedural noise, normalMap & glossy glass vs matte plaster roughnessMap!
+      bldShopCream: makePbrMaterial('facade_shop', { color: '#e0ccb0', accent: '#991b1b', seed: 1, normalScale: 1.0 }),
+      bldShopOchre: makePbrMaterial('facade_shop', { color: '#d8b382', accent: '#0f5c4d', seed: 2, normalScale: 1.0 }),
+      bldShopSlate: makePbrMaterial('facade_shop', { color: '#c5d0d8', accent: '#1e3a8a', seed: 3, normalScale: 1.0 }),
+      bldResTerra: makePbrMaterial('facade_res', { color: '#ca8e72', seed: 4, normalScale: 0.95 }),
+      bldResSage: makePbrMaterial('facade_res', { color: '#b5c4b0', seed: 5, normalScale: 0.95 }),
+      bldResCream: makePbrMaterial('facade_res', { color: '#e3d7c3', seed: 6, normalScale: 0.95 }),
+      bldOsm: makePbrMaterial('concrete', { color: '#cbd5e1', rx: 0.12, ry: 0.12, seed: 8, normalScale: 0.9 }),
+      parapet: makePbrMaterial('concrete', { color: '#bfa98d', seed: 9, normalScale: 0.85 }),
       tankDark: new THREE.MeshStandardMaterial({ color: '#1f2937', roughness: 0.6 }),
       tankLight: new THREE.MeshStandardMaterial({ color: '#d6d3cb', roughness: 0.6 }),
       hospitalWall: new THREE.MeshStandardMaterial({ color: '#f1f5f9', roughness: 0.72 }),
@@ -548,10 +548,13 @@ export class ChunkManager {
     }
   }
 
-  _buildInstanced(parent, list, geo, mat) {
+  _buildInstanced(parent, list, geo, mat, opts = {}) {
     if (!list.length) return null;
     const mesh = new THREE.InstancedMesh(geo, mat, list.length);
+    mesh.castShadow = Boolean(opts.castShadow);
+    mesh.receiveShadow = Boolean(opts.receiveShadow);
     const d = this._dummy;
+    const tint = opts.tint ? new THREE.Color() : null;
     for (let i = 0; i < list.length; i++) {
       const t = list[i];
       d.position.set(t.x, t.y, t.z);
@@ -559,8 +562,13 @@ export class ChunkManager {
       d.scale.set(t.sx ?? 1, t.sy ?? 1, t.sz ?? 1);
       d.updateMatrix();
       mesh.setMatrixAt(i, d.matrix);
+      if (tint && t.tint) {
+        tint.set(t.tint);
+        mesh.setColorAt(i, tint);
+      }
     }
     mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     parent.add(mesh);
     return mesh;
   }
@@ -678,16 +686,18 @@ export class ChunkManager {
       jointBatches.sidewalk.push({ x: j.x, y: 0.013, z: j.z, rx: -Math.PI / 2, ry: 0, rz: 0, sx: j.r + 2.2, sy: j.r + 2.2, sz: 1 });
     }
 
-    this._buildInstanced(baseGroup, roadBatches.sidewalk || [], this.sharedGeos.unitPlane, this.sharedMats.sidewalk);
-    this._buildInstanced(baseGroup, jointBatches.sidewalk, this.sharedGeos.unitDisk, this.sharedMats.sidewalk);
-    this._buildInstanced(baseGroup, roadBatches.trunk, this.sharedGeos.unitPlane, this.sharedMats.roadTrunk);
-    this._buildInstanced(baseGroup, roadBatches.primary, this.sharedGeos.unitPlane, this.sharedMats.roadPrimary);
-    this._buildInstanced(baseGroup, roadBatches.tertiary, this.sharedGeos.unitPlane, this.sharedMats.roadSecondary);
-    this._buildInstanced(baseGroup, roadBatches.residential, this.sharedGeos.unitPlane, this.sharedMats.roadResidential);
-    this._buildInstanced(baseGroup, roadBatches.connector, this.sharedGeos.unitPlane, this.sharedMats.roadConnector);
-    this._buildInstanced(baseGroup, jointBatches.trunk, this.sharedGeos.unitDisk, this.sharedMats.roadTrunk);
-    this._buildInstanced(baseGroup, jointBatches.primary, this.sharedGeos.unitDisk, this.sharedMats.roadPrimary);
-    this._buildInstanced(baseGroup, jointBatches.residential, this.sharedGeos.unitDisk, this.sharedMats.roadResidential);
+    const recv = { receiveShadow: true };
+    const roadShadow = { castShadow: true, receiveShadow: true };
+    this._buildInstanced(baseGroup, roadBatches.sidewalk || [], this.sharedGeos.unitPlane, this.sharedMats.sidewalk, recv);
+    this._buildInstanced(baseGroup, jointBatches.sidewalk, this.sharedGeos.unitDisk, this.sharedMats.sidewalk, recv);
+    this._buildInstanced(baseGroup, roadBatches.trunk, this.sharedGeos.unitPlane, this.sharedMats.roadTrunk, recv);
+    this._buildInstanced(baseGroup, roadBatches.primary, this.sharedGeos.unitPlane, this.sharedMats.roadPrimary, recv);
+    this._buildInstanced(baseGroup, roadBatches.tertiary, this.sharedGeos.unitPlane, this.sharedMats.roadSecondary, recv);
+    this._buildInstanced(baseGroup, roadBatches.residential, this.sharedGeos.unitPlane, this.sharedMats.roadResidential, recv);
+    this._buildInstanced(baseGroup, roadBatches.connector, this.sharedGeos.unitPlane, this.sharedMats.roadConnector, recv);
+    this._buildInstanced(baseGroup, jointBatches.trunk, this.sharedGeos.unitDisk, this.sharedMats.roadTrunk, recv);
+    this._buildInstanced(baseGroup, jointBatches.primary, this.sharedGeos.unitDisk, this.sharedMats.roadPrimary, recv);
+    this._buildInstanced(baseGroup, jointBatches.residential, this.sharedGeos.unitDisk, this.sharedMats.roadResidential, recv);
 
     this._buildInstanced(detailGroup, whiteStripes, this.sharedGeos.unitPlane, this.sharedMats.whiteStripe);
     this._buildInstanced(detailGroup, yellowStripes, this.sharedGeos.unitPlane, this.sharedMats.yellowStripe);
@@ -697,8 +707,8 @@ export class ChunkManager {
       dividers.push({ x: dv.x, y: 0.22, z: dv.z, ry: dv.ry, sx: 1.0, sy: 0.44, sz: dv.len });
       dividerCaps.push({ x: dv.x, y: 0.48, z: dv.z, ry: dv.ry, sx: 1.04, sy: 0.1, sz: dv.len });
     }
-    this._buildInstanced(baseGroup, dividers, this.sharedGeos.unitBox, this.sharedMats.divider);
-    this._buildInstanced(detailGroup, dividerCaps, this.sharedGeos.unitBox, this.sharedMats.dividerCap);
+    this._buildInstanced(baseGroup, dividers, this.sharedGeos.unitBox, this.sharedMats.divider, roadShadow);
+    this._buildInstanced(detailGroup, dividerCaps, this.sharedGeos.unitBox, this.sharedMats.dividerCap, roadShadow);
 
     // Real OSM building footprints (extruded accurately from OSM vertices!)
     for (const ob of bucket.osmBuildings) {
@@ -849,17 +859,28 @@ export class ChunkManager {
       }
     }
 
-    // Instanced Procedural Buildings (grouped by shared material key!)
+    // Instanced Procedural Buildings (GPU-instanced PBR facades + shadow maps + per-instance tint!)
     const bldByMat = {};
     const parapets = [];
     const tanksDark = [];
     const tanksLight = [];
     const awnings = { awningRed: [], awningBlue: [], awningAmber: [] };
+    const tints = ['#ffffff', '#f5ebe0', '#eae4dc', '#fff8ee', '#e8e4dc', '#f0e6d8'];
 
-    for (const b of bucket.proceduralBuildings) {
+    for (let bi = 0; bi < bucket.proceduralBuildings.length; bi++) {
+      const b = bucket.proceduralBuildings[bi];
       if (!bldByMat[b.matKey]) bldByMat[b.matKey] = [];
-      bldByMat[b.matKey].push({ x: b.x, y: b.h * 0.5, z: b.z, ry: b.ry, sx: b.w, sy: b.h, sz: b.d });
-      parapets.push({ x: b.x, y: b.h + 0.35, z: b.z, ry: b.ry, sx: b.w + 0.2, sy: 0.7, sz: b.d + 0.2 });
+      bldByMat[b.matKey].push({
+        x: b.x,
+        y: b.h * 0.5,
+        z: b.z,
+        ry: b.ry,
+        sx: b.w,
+        sy: b.h,
+        sz: b.d,
+        tint: tints[bi % tints.length],
+      });
+      parapets.push({ x: b.x, y: b.h + 0.35, z: b.z, ry: b.ry, sx: b.w + 0.25, sy: 0.72, sz: b.d + 0.25 });
       if (b.hasTank) {
         const list = b.tankDark ? tanksDark : tanksLight;
         list.push({ x: b.x + 1.2, y: b.h + 1.2, z: b.z });
@@ -880,13 +901,17 @@ export class ChunkManager {
     }
 
     for (const [mk, list] of Object.entries(bldByMat)) {
-      this._buildInstanced(baseGroup, list, this.sharedGeos.unitBox, this.sharedMats[mk]);
+      this._buildInstanced(baseGroup, list, this.sharedGeos.unitBox, this.sharedMats[mk], {
+        castShadow: true,
+        receiveShadow: true,
+        tint: true,
+      });
     }
-    this._buildInstanced(detailGroup, parapets, this.sharedGeos.unitBox, this.sharedMats.parapet);
-    this._buildInstanced(detailGroup, tanksDark, this.sharedGeos.tank, this.sharedMats.tankDark);
-    this._buildInstanced(detailGroup, tanksLight, this.sharedGeos.tank, this.sharedMats.tankLight);
+    this._buildInstanced(detailGroup, parapets, this.sharedGeos.unitBox, this.sharedMats.parapet, { castShadow: true, receiveShadow: true });
+    this._buildInstanced(detailGroup, tanksDark, this.sharedGeos.tank, this.sharedMats.tankDark, { castShadow: true });
+    this._buildInstanced(detailGroup, tanksLight, this.sharedGeos.tank, this.sharedMats.tankLight, { castShadow: true });
     for (const [ak, list] of Object.entries(awnings)) {
-      this._buildInstanced(detailGroup, list, this.sharedGeos.unitBox, this.sharedMats[ak]);
+      this._buildInstanced(detailGroup, list, this.sharedGeos.unitBox, this.sharedMats[ak], { castShadow: true });
     }
 
     // Instanced Trees (low-poly neem/peepal)
