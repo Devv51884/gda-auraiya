@@ -907,6 +907,10 @@ export class UIManager {
         this._lastSpdStatus = colLabel;
         this.speedoStatusEl.textContent = colLabel;
       }
+      if (this.speedoCarEl && this._lastCarName !== vehicle.name) {
+        this._lastCarName = vehicle.name;
+        this.speedoCarEl.textContent = vehicle.name;
+      }
     }
 
     const hasInteract = Boolean(interactable);

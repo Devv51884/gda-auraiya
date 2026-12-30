@@ -1,0 +1,26 @@
+{
+  "type": "FeatureCollection",
+  "attribution": "Data \u00a9 OpenStreetMap contributors (ODbL 1.0)",
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": null,
+      "properties": {
+        "name": "Suditi Global Academy",
+        "status": "PENDING_COORDINATES",
+        "address": "NH-19 Kanpur Road, Janetpur-Jaitapur Mod, Auraiya 206122 (CBSE ID 2133034)",
+        "source": "suditiauraiya.org"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": null,
+      "properties": {
+        "name": "Jaypee School (Identity/Exact Name Pending)",
+        "status": "UNVERIFIED",
+        "address": "Pending exact name & pin verification (verify vs GAIL/NTPC Dibiyapur area)",
+        "source": "Pending user confirmation"
+      }
+    }
+  ]
+}

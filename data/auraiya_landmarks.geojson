@@ -1,0 +1,259 @@
+{
+  "type": "FeatureCollection",
+  "attribution": "Data \u00a9 OpenStreetMap contributors (ODbL 1.0)",
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          79.510159,
+          26.464516
+        ]
+      },
+      "properties": {
+        "id": "auraiya_town",
+        "name": "Auraiya Town Center",
+        "category": "town",
+        "status": "VERIFIED_OSM",
+        "source": "OSM place=town"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          79.50784,
+          26.46263
+        ]
+      },
+      "properties": {
+        "id": "district_hospital",
+        "name": "District Hospital Auraiya",
+        "category": "hospital",
+        "status": "VERIFIED_OSM",
+        "source": "OSM node 7018342609"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          79.50783,
+          26.46267
+        ]
+      },
+      "properties": {
+        "id": "blood_bank",
+        "name": "District Hospital Blood Bank",
+        "category": "hospital",
+        "status": "VERIFIED_OSM",
+        "source": "OSM node 6906512040"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          79.51404,
+          26.46371
+        ]
+      },
+      "properties": {
+        "id": "arya_clinic",
+        "name": "Arya Physiotherapy Clinic",
+        "category": "hospital",
+        "status": "VERIFIED_OSM",
+        "source": "OSM node 7027903596"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          79.55175,
+          26.51954
+        ]
+      },
+      "properties": {
+        "id": "chicholi_hospital",
+        "name": "District Combined Hospital Chicholi",
+        "category": "hospital",
+        "status": "VERIFIED_OSM",
+        "source": "OSM node 7167358959"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          79.49344,
+          26.43173
+        ]
+      },
+      "properties": {
+        "id": "devi_kali_temple",
+        "name": "Devi Kali Temple",
+        "category": "temple",
+        "status": "VERIFIED_OSM",
+        "source": "OSM way 670706892"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          79.5536,
+          26.6307
+        ]
+      },
+      "properties": {
+        "id": "dibiyapur",
+        "name": "Dibiyapur",
+        "category": "town",
+        "status": "VERIFIED_OSM",
+        "source": "OSM place=town"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          79.554517,
+          26.632444
+        ]
+      },
+      "properties": {
+        "id": "phaphund_station",
+        "name": "Phaphund Railway Station",
+        "category": "rail",
+        "status": "VERIFIED_OSM",
+        "source": "OSM railway=station"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          79.453754,
+          26.598752
+        ]
+      },
+      "properties": {
+        "id": "phaphund_town",
+        "name": "Phaphund Town",
+        "category": "town",
+        "status": "VERIFIED_CENSUS",
+        "source": "Census/MapsOfIndia pin"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          79.380718,
+          26.520941
+        ]
+      },
+      "properties": {
+        "id": "muradganj",
+        "name": "Muradganj",
+        "category": "village",
+        "status": "VERIFIED_OSM",
+        "source": "OSM place=village"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          79.3187,
+          26.5548
+        ]
+      },
+      "properties": {
+        "id": "sarai_ajitmal",
+        "name": "Sarai Ajitmal",
+        "category": "village",
+        "status": "VERIFIED_OSM",
+        "source": "OSM place=village"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": null,
+      "properties": {
+        "id": "subhash_chowk_pin",
+        "name": "Subhash Chowk (Exact Junction Pin)",
+        "category": "junction",
+        "status": "PENDING_COORDINATES",
+        "note": "Gameplay origin currently anchored at 26.4660, 79.5125; exact chowk pin pending user screenshot/Maps pin"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": null,
+      "properties": {
+        "id": "jalaun_chauraha",
+        "name": "Jalaun Chauraha",
+        "category": "junction",
+        "status": "PENDING_COORDINATES",
+        "note": "Confirmed on Jalaun Rd / Auraiya-Phaphund Rd in Satteshwar, Auraiya-206122; exact lat/lon pending"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": null,
+      "properties": {
+        "id": "dayalpur_bypass",
+        "name": "Dayalpur Bypass",
+        "category": "bypass",
+        "status": "UNVERIFIED",
+        "note": "Not named in OSM; exact alignment & screenshots pending"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": null,
+      "properties": {
+        "id": "khanpur_bypass",
+        "name": "Khanpur Bypass",
+        "category": "bypass",
+        "status": "UNVERIFIED",
+        "note": "Nominatim returned Khanpur in Tirwa, Kannauj (wrong district); Auraiya Khanpur Bypass pin pending"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": null,
+      "properties": {
+        "id": "sevadas_porwal_marg",
+        "name": "Shri Sevadas Porwal Marg",
+        "category": "market",
+        "status": "PENDING_COORDINATES",
+        "note": "Confirmed market corridor near Tilak Nagar / Dibiyapur Rd / New Shahid Park Market; exact polyline & photos pending"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": null,
+      "properties": {
+        "id": "auraiya_mandi",
+        "name": "Auraiya Mandi",
+        "category": "market",
+        "status": "UNVERIFIED",
+        "note": "Exact GPS pin missing from OSM; pending user confirmation"
+      }
+    }
+  ]
+}

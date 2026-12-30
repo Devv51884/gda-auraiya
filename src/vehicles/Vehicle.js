@@ -1,10 +1,14 @@
 import * as THREE from 'three';
 import { VEHICLE_CONFIG } from '../config/constants.js';
+import { assetLoader } from '../core/AssetLoader.js';
+
+const VEHICLE_GLB_URL = './models/vehicles/suzuki_wagonr.glb';
 
 /**
- * Playable UP 79 GT street hatchback/SUV optimized for Android (Adreno 710 / POCO X6 5G).
- * Uses a Rapier kinematic cuboid collider with character-controller sliding collision,
- * bicycle steering physics, wheel spin/steering animation, body pitch/roll, and glowing brake lights.
+ * Playable Suzuki WagonR / UP 79 GT street car optimized for Android (Adreno 710 / POCO X6 5G).
+ * Loads the real optimized 2013 Suzuki WagonR GLB asynchronously (falling back cleanly to the
+ * procedural UP 79 GT mesh while loading or on error). Re-parents all 4 real wheel meshes onto
+ * axle-centered steer/spin pivots and drives headlights/taillights emissive states.
  */
 export class Vehicle {
   constructor(scene, physics, spawn = VEHICLE_CONFIG.spawn, sidewalks = []) {
@@ -41,11 +45,19 @@ export class Vehicle {
 
     this.wheelMeshes = [];
     this.frontWheelPivots = [];
+    this.proceduralWheelPivots = [];
+    this.glbWheelMeshes = [];
+    this.glbFrontWheelPivots = [];
+    this.glbTaillightMats = [];
+    this.glbStatus = 'loading'; // 'loading' | 'loaded' | 'error'
+    this.glbBodyGroup = null;
+    this.glbWheelsRoot = null;
     this.brakeLightMat = null;
     this.reverseLightMat = null;
 
     this.buildCarMesh();
     this.syncMeshToPhysics();
+    this._loadVehicleGlb();
   }
 
   get collider() {
@@ -297,10 +309,124 @@ export class Vehicle {
       this.root.add(steerPivot);
 
       this.wheelMeshes.push(spinGroup);
+      this.proceduralWheelPivots.push(steerPivot);
       if (wc.front) this.frontWheelPivots.push(steerPivot);
     }
 
     this.scene.add(this.root);
+  }
+
+  _loadVehicleGlb() {
+    assetLoader
+      .loadGLB(VEHICLE_GLB_URL)
+      .then((gltf) => {
+        // Normalize in an isolated origin-space group so attach() matrices are exact
+        const mount = new THREE.Group();
+        const modelRotate = new THREE.Group();
+        // Verified: WagonR headlights are at -Z; rotate π so front matches game +Z
+        modelRotate.rotation.y = Math.PI;
+        const model = gltf.scene.clone(true);
+        modelRotate.add(model);
+        mount.add(modelRotate);
+
+        // Configure shadows and clone headlight/taillight materials for dynamic glow
+        const taillightMats = [];
+        model.traverse((obj) => {
+          if (!obj.isMesh) return;
+          obj.castShadow = true;
+          obj.receiveShadow = true;
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          const nodeName = (obj.name || '').toLowerCase();
+          for (let i = 0; i < mats.length; i++) {
+            const m = mats[i];
+            if (!m) continue;
+            const mName = (m.name || '').toLowerCase();
+            if (mName.includes('taillight') || nodeName.includes('taillight')) {
+              if (!m.userData._clonedForBrake) {
+                const cloned = m.clone();
+                cloned.userData._clonedForBrake = true;
+                cloned.emissive = new THREE.Color('#ef4444');
+                cloned.emissiveIntensity = 0.25;
+                if (Array.isArray(obj.material)) obj.material[i] = cloned;
+                else obj.material = cloned;
+                taillightMats.push(cloned);
+              }
+            } else if (mName.includes('front light') || nodeName.includes('headlight')) {
+              m.emissive = new THREE.Color('#fef3c7');
+              m.emissiveIntensity = 0.65;
+            }
+          }
+        });
+
+        // Ground tires cleanly at y=0 and center X/Z footprint
+        mount.updateMatrixWorld(true);
+        const rawBox = new THREE.Box3().setFromObject(mount);
+        const rawCenter = rawBox.getCenter(new THREE.Vector3());
+        modelRotate.position.x -= rawCenter.x;
+        modelRotate.position.z -= rawCenter.z;
+        modelRotate.position.y -= rawBox.min.y;
+        mount.updateMatrixWorld(true);
+
+        // Find the 4 real wheel sub-groups (GLTFLoader strips dots: wheel, wheel001..wheel003)
+        const wheelNodes = [];
+        model.traverse((n) => {
+          const nm = n.name || '';
+          if (/^wheel(\.?\d{3})?$/i.test(nm) && n.children && n.children.length > 0) {
+            wheelNodes.push(n);
+          }
+        });
+
+        const glbWheelsRoot = new THREE.Group();
+        glbWheelsRoot.name = 'wagonr_glb_wheels';
+        const glbWheelMeshes = [];
+        const glbFrontWheelPivots = [];
+
+        if (wheelNodes.length === 4) {
+          for (const wn of wheelNodes) {
+            const wBox = new THREE.Box3().setFromObject(wn);
+            const wCenter = wBox.getCenter(new THREE.Vector3());
+
+            const steerPivot = new THREE.Group();
+            steerPivot.position.copy(wCenter);
+            const spinGroup = new THREE.Group();
+            steerPivot.add(spinGroup);
+            glbWheelsRoot.add(steerPivot);
+            glbWheelsRoot.updateMatrixWorld(true);
+
+            // attach() preserves exact world transform while reparenting onto axle center
+            spinGroup.attach(wn);
+            glbWheelMeshes.push(spinGroup);
+            if (wCenter.z > 0) {
+              glbFrontWheelPivots.push(steerPivot);
+            }
+          }
+        }
+
+        // Attach body inside chassisGroup (gets subtle pitch/roll) and wheels inside root
+        this.glbBodyGroup = mount;
+        this.glbWheelsRoot = glbWheelsRoot;
+        this.glbWheelMeshes = glbWheelMeshes;
+        this.glbFrontWheelPivots = glbFrontWheelPivots;
+        this.glbTaillightMats = taillightMats;
+
+        // Swap out procedural placeholder mesh seamlessly
+        this.chassisGroup.visible = false;
+        for (const p of this.proceduralWheelPivots) p.visible = false;
+
+        // Create a dedicated suspended wrapper for GLB body pitch/roll
+        this.glbChassisPivot = new THREE.Group();
+        this.glbChassisPivot.name = 'wagonr_glb_chassis';
+        this.glbChassisPivot.add(mount);
+        this.root.add(this.glbChassisPivot);
+        this.root.add(glbWheelsRoot);
+
+        this.name = 'Suzuki WagonR (UP 79)';
+        this.glbStatus = 'loaded';
+      })
+      .catch((err) => {
+        console.warn('[Vehicle] WagonR GLB fallback active:', err);
+        this.glbStatus = 'error';
+      });
   }
 
   getSpeedKmh() {
@@ -409,6 +535,9 @@ export class Vehicle {
       this.bodyRoll *= 1 - bodyBlend;
       this.steerAngle *= 1 - bodyBlend;
       this.brakeLightMat.emissiveIntensity = 0.25;
+      for (let i = 0; i < this.glbTaillightMats.length; i++) {
+        this.glbTaillightMats[i].emissiveIntensity = 0.25;
+      }
       this.reverseLightMat.emissiveIntensity = 0.0;
       return;
     }
@@ -548,8 +677,12 @@ export class Vehicle {
     this.bodyPitch += (targetPitch - this.bodyPitch) * bodyBlend;
     this.bodyRoll += (targetRoll - this.bodyRoll) * bodyBlend;
 
-    // Brake & reverse lights
-    this.brakeLightMat.emissiveIntensity = this.isBraking ? 2.4 : 0.3;
+    // Brake & reverse lights (procedural + real GLB taillights)
+    const brakeGlow = this.isBraking ? 2.4 : 0.3;
+    this.brakeLightMat.emissiveIntensity = brakeGlow;
+    for (let i = 0; i < this.glbTaillightMats.length; i++) {
+      this.glbTaillightMats[i].emissiveIntensity = brakeGlow;
+    }
     this.reverseLightMat.emissiveIntensity = this.actualSpeed < -0.25 ? 2.0 : 0.0;
   }
 
@@ -570,12 +703,18 @@ export class Vehicle {
 
     this.chassisGroup.rotation.x = this.bodyPitch;
     this.chassisGroup.rotation.z = this.bodyRoll;
-
-    for (let i = 0; i < this.frontWheelPivots.length; i++) {
-      this.frontWheelPivots[i].rotation.y = this.steerAngle;
+    if (this.glbChassisPivot) {
+      this.glbChassisPivot.rotation.x = this.bodyPitch;
+      this.glbChassisPivot.rotation.z = this.bodyRoll;
     }
-    for (let i = 0; i < this.wheelMeshes.length; i++) {
-      this.wheelMeshes[i].rotation.x = this.wheelSpin;
+
+    const frontPivots = this.glbFrontWheelPivots.length > 0 ? this.glbFrontWheelPivots : this.frontWheelPivots;
+    const spinMeshes = this.glbWheelMeshes.length > 0 ? this.glbWheelMeshes : this.wheelMeshes;
+    for (let i = 0; i < frontPivots.length; i++) {
+      frontPivots[i].rotation.y = this.steerAngle;
+    }
+    for (let i = 0; i < spinMeshes.length; i++) {
+      spinMeshes[i].rotation.x = this.wheelSpin;
     }
   }
 

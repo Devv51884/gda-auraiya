@@ -1,0 +1,93 @@
+{
+  "type": "FeatureCollection",
+  "attribution": "Data \u00a9 OpenStreetMap contributors (ODbL 1.0)",
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              79.493047,
+              26.432645
+            ],
+            [
+              79.49368,
+              26.432633
+            ],
+            [
+              79.49375,
+              26.432412
+            ],
+            [
+              79.494326,
+              26.431886
+            ],
+            [
+              79.493895,
+              26.431264
+            ],
+            [
+              79.493771,
+              26.430808
+            ],
+            [
+              79.493082,
+              26.430834
+            ],
+            [
+              79.492739,
+              26.431218
+            ],
+            [
+              79.492559,
+              26.432227
+            ],
+            [
+              79.493047,
+              26.432645
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "osmId": 670706892,
+        "name": "Devi Kali Temple",
+        "religion": "hindu",
+        "status": "VERIFIED_OSM",
+        "note": "Devi Kali Temple in OSM (confirm if this corresponds to Devkali Mandir)"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": null,
+      "properties": {
+        "name": "Sankat Mochan Mandir",
+        "status": "PENDING_COORDINATES",
+        "address": "SH-21 / Hashmat Nagar area, Auraiya (Plus Code FG76+77C reported in search snippet; verify exact lat/lon)",
+        "source": "Pending OSM/user pin"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": null,
+      "properties": {
+        "name": "Devkali Mandir",
+        "status": "PENDING_CONFIRMATION",
+        "address": "Check match against verified OSM Devi Kali Temple (26.43173, 79.49344)",
+        "source": "Pending user confirmation"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": null,
+      "properties": {
+        "name": "Phoolmati Mandir",
+        "status": "UNVERIFIED",
+        "address": "Exact GPS pin missing from OSM",
+        "source": "Pending user pin / screenshot"
+      }
+    }
+  ]
+}

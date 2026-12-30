@@ -1,9 +1,23 @@
 import * as THREE from 'three';
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { PLAYER_CONFIG } from '../config/constants.js';
+import { assetLoader } from '../core/AssetLoader.js';
+
+const PLAYER_GLB_URL = './models/characters/player_indian_male.glb';
+const _axisX = new THREE.Vector3(1, 0, 0);
+const _axisZ = new THREE.Vector3(0, 0, 1);
+const _tmpQ1 = new THREE.Quaternion();
+const _tmpQ2 = new THREE.Quaternion();
+const _tmpParentQ = new THREE.Quaternion();
+const _tmpInvParentQ = new THREE.Quaternion();
+const _tmpRootQ = new THREE.Quaternion();
 
 /**
  * Third-person articulated player entity powered by Rapier's KinematicCharacterController.
- * Includes procedural idle, walk, run, and jump animations plus smooth facing rotation.
+ * Loads the rigged Indian male GLB avatar asynchronously (falling back cleanly to the
+ * procedural mesh while loading or on error). Uses THREE.AnimationMixer automatically
+ * if embedded clips exist, otherwise drives the real humanoid skeleton joints around
+ * model-space axes relative to their exact rest quaternions.
  */
 export class Player {
   constructor(scene, physics) {
@@ -20,9 +34,18 @@ export class Player {
     this.animPhase = 0;
     this.state = 'idle'; // 'idle' | 'walk' | 'run' | 'jump'
 
+    // GLB integration state
+    this.glbStatus = 'loading'; // 'loading' | 'loaded' | 'error'
+    this.animMode = 'procedural-fallback'; // 'mixer' | 'bone-procedural' | 'procedural-fallback'
+    this.glbGroup = null;
+    this.mixer = null;
+    this.bones = null;
+    this.boneRest = {};
+
     this.controllerData = this.physics.createPlayerController(this.spawn);
     this.buildCharacterMesh();
     this.syncMeshToPhysics();
+    this._loadPlayerGlb();
   }
 
   buildCharacterMesh() {
@@ -155,6 +178,124 @@ export class Player {
     this.scene.add(this.root);
   }
 
+  _findBone(rootObj, prefix) {
+    let found = null;
+    rootObj.traverse((node) => {
+      if (!found && node.isBone && node.name && node.name.startsWith(prefix)) {
+        found = node;
+      }
+    });
+    return found;
+  }
+
+  _loadPlayerGlb() {
+    assetLoader
+      .loadGLB(PLAYER_GLB_URL)
+      .then((gltf) => {
+        const model = SkeletonUtils.clone(gltf.scene);
+        const wrapper = new THREE.Group();
+        wrapper.name = 'player_glb_wrapper';
+        wrapper.add(model);
+
+        // Ensure shadows work cleanly and skinned meshes never disappear from frustum culling
+        model.traverse((obj) => {
+          if (obj.isMesh || obj.isSkinnedMesh) {
+            obj.castShadow = true;
+            obj.receiveShadow = true;
+            if (obj.isSkinnedMesh) {
+              obj.frustumCulled = false;
+            }
+          }
+        });
+
+        // Compute bounds and normalize to ~1.80 m height with feet grounded at y=0
+        wrapper.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(wrapper);
+        const size = box.getSize(new THREE.Vector3());
+        const targetHeight = 1.80;
+        const scale = size.y > 0.2 && size.y < 10 ? targetHeight / size.y : 1;
+        model.scale.setScalar(scale);
+
+        wrapper.updateMatrixWorld(true);
+        const scaledBox = new THREE.Box3().setFromObject(wrapper);
+        if (Number.isFinite(scaledBox.min.y) && Math.abs(scaledBox.min.y) < 10) {
+          const scaledCenter = scaledBox.getCenter(new THREE.Vector3());
+          model.position.x -= scaledCenter.x;
+          model.position.z -= scaledCenter.z;
+          model.position.y -= scaledBox.min.y;
+        }
+        wrapper.updateMatrixWorld(true);
+
+        // Check for embedded AnimationClips first
+        if (gltf.animations && gltf.animations.length > 0) {
+          this.mixer = new THREE.AnimationMixer(model);
+          const first = gltf.animations[0];
+          this.mixer.clipAction(first).play();
+          this.animMode = 'mixer';
+        } else {
+          // Bind real humanoid skeleton joints and capture rest poses in model space
+          const boneMap = {
+            hips: this._findBone(model, 'Hips'),
+            spine: this._findBone(model, 'Spine_'),
+            spine1: this._findBone(model, 'Spine1'),
+            head: this._findBone(model, 'Head_'),
+            leftArm: this._findBone(model, 'LeftArm'),
+            leftForeArm: this._findBone(model, 'LeftForeArm'),
+            rightArm: this._findBone(model, 'RightArm'),
+            rightForeArm: this._findBone(model, 'RightForeArm'),
+            leftUpLeg: this._findBone(model, 'LeftUpLeg'),
+            leftLeg: this._findBone(model, 'LeftLeg'),
+            rightUpLeg: this._findBone(model, 'RightUpLeg'),
+            rightLeg: this._findBone(model, 'RightLeg'),
+          };
+          if (boneMap.hips && boneMap.leftUpLeg && boneMap.rightUpLeg) {
+            this.bones = boneMap;
+            this.boneRest = {};
+            const invRoot = wrapper.getWorldQuaternion(_tmpRootQ).invert();
+            for (const [k, b] of Object.entries(boneMap)) {
+              if (!b) continue;
+              const parentQ = b.parent
+                ? b.parent.getWorldQuaternion(new THREE.Quaternion()).premultiply(invRoot)
+                : new THREE.Quaternion();
+              this.boneRest[k] = {
+                localQ: b.quaternion.clone(),
+                parentModelQ: parentQ.clone(),
+                invParentModelQ: parentQ.clone().invert(),
+              };
+            }
+            this.animMode = 'bone-procedural';
+          }
+        }
+
+        this.glbGroup = wrapper;
+        this.root.add(wrapper);
+        // Hide procedural fallback body while preserving contact shadow
+        this.bodyGroup.visible = false;
+        this.glbStatus = 'loaded';
+        this.resetPose();
+      })
+      .catch((err) => {
+        console.warn('[Player] GLB fallback active:', err);
+        this.glbStatus = 'error';
+        this.animMode = 'procedural-fallback';
+      });
+  }
+
+  _applyBoneDelta(key, angleX, angleZ = 0) {
+    const bone = this.bones?.[key];
+    const rest = this.boneRest?.[key];
+    if (!bone || !rest) return;
+
+    _tmpQ1.setFromAxisAngle(_axisX, angleX);
+    if (angleZ !== 0) {
+      _tmpQ2.setFromAxisAngle(_axisZ, angleZ);
+      _tmpQ1.multiply(_tmpQ2);
+    }
+    // Transform model-space delta into bone parent's frame: inv(Mp) * delta * Mp * restLocal
+    _tmpParentQ.copy(rest.invParentModelQ).multiply(_tmpQ1).multiply(rest.parentModelQ);
+    bone.quaternion.copy(_tmpParentQ).multiply(rest.localQ);
+  }
+
   get collider() {
     return this.controllerData.collider;
   }
@@ -168,6 +309,7 @@ export class Player {
     this.isGrounded = true;
     this.facingYaw = Math.PI;
     this.root.visible = true;
+    this.resetPose();
     this.syncMeshToPhysics();
   }
 
@@ -188,6 +330,20 @@ export class Player {
     this.rightArm.pivot.rotation.x = -0.04;
     this.leftArm.forearm.rotation.x = -0.12;
     this.rightArm.forearm.rotation.x = -0.12;
+    if (this.glbGroup && this.bones) {
+      this.glbGroup.position.y = 0;
+      this.glbGroup.rotation.x = 0;
+      this._applyBoneDelta('spine', 0, 0);
+      this._applyBoneDelta('spine1', 0, 0);
+      this._applyBoneDelta('leftUpLeg', 0, 0);
+      this._applyBoneDelta('rightUpLeg', 0, 0);
+      this._applyBoneDelta('leftLeg', 0, 0);
+      this._applyBoneDelta('rightLeg', 0, 0);
+      this._applyBoneDelta('leftArm', 0, -0.18);
+      this._applyBoneDelta('rightArm', 0, 0.18);
+      this._applyBoneDelta('leftForeArm', -0.14, 0);
+      this._applyBoneDelta('rightForeArm', -0.14, 0);
+    }
     if (this.contactShadow && this.contactShadow.material) {
       this.contactShadow.material.opacity = 0.28;
     }
@@ -310,7 +466,66 @@ export class Player {
 
     const blend = Math.min(1, dt * 12);
 
-    if (this.state === 'idle') {
+    if (this.mixer && this.glbGroup) {
+      this.mixer.update(dt);
+    } else if (this.glbGroup && this.bones) {
+      // Drive real 68-joint humanoid skeleton around character-root axes
+      if (this.state === 'idle') {
+        this.animPhase += dt * 2.1;
+        const breath = Math.sin(this.animPhase);
+        this.glbGroup.position.y += (0 - this.glbGroup.position.y) * blend;
+        this.glbGroup.rotation.x += (0 - this.glbGroup.rotation.x) * blend;
+        this._applyBoneDelta('spine', breath * 0.025, 0);
+        this._applyBoneDelta('spine1', -breath * 0.015, 0);
+        this._applyBoneDelta('leftUpLeg', 0, 0);
+        this._applyBoneDelta('rightUpLeg', 0, 0);
+        this._applyBoneDelta('leftLeg', 0, 0);
+        this._applyBoneDelta('rightLeg', 0, 0);
+        // Natural relaxed arms-down stance (avoid stiff T-pose)
+        this._applyBoneDelta('leftArm', 0.03 + breath * 0.015, -0.18);
+        this._applyBoneDelta('rightArm', -0.02 + breath * 0.015, 0.18);
+        this._applyBoneDelta('leftForeArm', -0.14, 0);
+        this._applyBoneDelta('rightForeArm', -0.14, 0);
+      } else if (this.state === 'walk' || this.state === 'run') {
+        const isRun = this.state === 'run';
+        const freq = isRun ? 12.8 : 7.8;
+        const stride = isRun ? 0.78 : 0.48;
+        const armSwing = isRun ? 0.72 : 0.38;
+        const bobAmp = isRun ? 0.08 : 0.035;
+        const lean = isRun ? 0.13 : 0.04;
+
+        this.animPhase += dt * freq;
+        const s = Math.sin(this.animPhase);
+        const bob = Math.abs(Math.cos(this.animPhase)) * bobAmp;
+        this.glbGroup.position.y += (bob - this.glbGroup.position.y) * blend;
+        this.glbGroup.rotation.x += (lean - this.glbGroup.rotation.x) * blend;
+
+        this._applyBoneDelta('spine', isRun ? 0.08 : 0.02, -s * 0.04);
+        this._applyBoneDelta('spine1', 0, s * 0.06);
+        // Negative X rotates downward leg forward (+Z); positive bends knee backward
+        this._applyBoneDelta('leftUpLeg', -s * stride, 0);
+        this._applyBoneDelta('rightUpLeg', s * stride, 0);
+        this._applyBoneDelta('leftLeg', Math.max(0, -s) * (isRun ? 0.95 : 0.48), 0);
+        this._applyBoneDelta('rightLeg', Math.max(0, s) * (isRun ? 0.95 : 0.48), 0);
+        // Opposite arm swing + gentle elbow bend
+        this._applyBoneDelta('leftArm', s * armSwing, -0.15);
+        this._applyBoneDelta('rightArm', -s * armSwing, 0.15);
+        this._applyBoneDelta('leftForeArm', isRun ? -0.88 : -0.32, 0);
+        this._applyBoneDelta('rightForeArm', isRun ? -0.88 : -0.32, 0);
+      } else {
+        // Airborne / jump tuck
+        this.glbGroup.rotation.x += (0.07 - this.glbGroup.rotation.x) * blend;
+        this._applyBoneDelta('spine', 0.08, 0);
+        this._applyBoneDelta('leftUpLeg', -0.45, 0);
+        this._applyBoneDelta('rightUpLeg', 0.28, 0);
+        this._applyBoneDelta('leftLeg', 0.65, 0);
+        this._applyBoneDelta('rightLeg', 0.32, 0);
+        this._applyBoneDelta('leftArm', -0.58, -0.25);
+        this._applyBoneDelta('rightArm', 0.36, 0.25);
+        this._applyBoneDelta('leftForeArm', -0.45, 0);
+        this._applyBoneDelta('rightForeArm', -0.35, 0);
+      }
+    } else if (this.state === 'idle') {
       this.animPhase += dt * 2.1;
       const breath = Math.sin(this.animPhase) * 0.014;
       this.bodyGroup.position.y += (breath - this.bodyGroup.position.y) * blend;

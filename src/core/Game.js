@@ -427,6 +427,8 @@ export class Game {
     d.playerZ = this.player.position.z.toFixed(2);
     d.playerState = this.isDriving ? 'driving' : this.player.state;
     d.playerVisible = String(this.player.root.visible);
+    d.playerGlb = this.player.glbStatus;
+    d.playerAnimMode = this.player.animMode;
     d.grounded = String(this.isDriving ? true : this.player.isGrounded);
     d.vehicleX = this.vehicle.position.x.toFixed(2);
     d.vehicleZ = this.vehicle.position.z.toFixed(2);
@@ -436,6 +438,8 @@ export class Game {
     d.vehicleCollision = this.vehicle.collisionState;
     d.vehicleThrottle = String(this.vehicle.lastThrottle);
     d.vehicleCols = String(this.vehicle.collisionCount);
+    d.vehicleGlb = this.vehicle.glbStatus;
+    d.vehicleWheels = String(this.vehicle.glbWheelMeshes.length);
     d.cameraYaw = this.followCamera.yaw.toFixed(3);
     d.cameraDist = this.followCamera.currentDistance.toFixed(2);
     d.cameraView = this.followCamera.driveView;
