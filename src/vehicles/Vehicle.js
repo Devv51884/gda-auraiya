@@ -354,6 +354,17 @@ export class Vehicle {
             } else if (mName.includes('front light') || nodeName.includes('headlight')) {
               m.emissive = new THREE.Color('#fef3c7');
               m.emissiveIntensity = 0.65;
+            } else if (mName.includes('glass') || nodeName.includes('glass') || nodeName.includes('windscreen')) {
+              // Make cabin glass clearer so the seated player driver is visible from exterior cameras
+              if (!m.userData._clonedForGlass) {
+                const gm = m.clone();
+                gm.userData._clonedForGlass = true;
+                gm.transparent = true;
+                gm.opacity = 0.36;
+                gm.depthWrite = false;
+                if (Array.isArray(obj.material)) obj.material[i] = gm;
+                else obj.material = gm;
+              }
             }
           }
         });
@@ -366,6 +377,15 @@ export class Vehicle {
         modelRotate.position.z -= rawCenter.z;
         modelRotate.position.y -= rawBox.min.y;
         mount.updateMatrixWorld(true);
+
+        // Locate exact Indian RHD steering wheel center (verified: [-0.321, 1.127, +0.481])
+        let steerPos = new THREE.Vector3(-0.321, 1.127, 0.481);
+        model.traverse((n) => {
+          if (n.name === 'steering_ok' || n.name === 'steeringok') {
+            const sb = new THREE.Box3().setFromObject(n);
+            if (!sb.isEmpty()) steerPos = sb.getCenter(new THREE.Vector3());
+          }
+        });
 
         // Find the 4 real wheel sub-groups (GLTFLoader strips dots: wheel, wheel001..wheel003)
         const wheelNodes = [];
@@ -413,10 +433,18 @@ export class Vehicle {
         this.chassisGroup.visible = false;
         for (const p of this.proceduralWheelPivots) p.visible = false;
 
-        // Create a dedicated suspended wrapper for GLB body pitch/roll
+        // Create a dedicated suspended wrapper for GLB body pitch/roll + RHD driver seat anchor
         this.glbChassisPivot = new THREE.Group();
         this.glbChassisPivot.name = 'wagonr_glb_chassis';
         this.glbChassisPivot.add(mount);
+
+        const seatAnchor = new THREE.Group();
+        seatAnchor.name = 'driver_seat_anchor_rhd';
+        // Position driver directly behind steering wheel with hips on seat cushion (~0.34m base)
+        seatAnchor.position.set(steerPos.x, 0.34, steerPos.z - 0.42);
+        this.glbChassisPivot.add(seatAnchor);
+        this.driverSeatAnchor = seatAnchor;
+
         this.root.add(this.glbChassisPivot);
         this.root.add(glbWheelsRoot);
 
@@ -427,6 +455,16 @@ export class Vehicle {
         console.warn('[Vehicle] WagonR GLB fallback active:', err);
         this.glbStatus = 'error';
       });
+  }
+
+  getDriverSeatAnchor() {
+    if (this.driverSeatAnchor) return this.driverSeatAnchor;
+    if (!this.fallbackSeatAnchor) {
+      this.fallbackSeatAnchor = new THREE.Group();
+      this.fallbackSeatAnchor.position.set(-0.38, 0.32, -0.02);
+      this.chassisGroup.add(this.fallbackSeatAnchor);
+    }
+    return this.fallbackSeatAnchor;
   }
 
   getSpeedKmh() {

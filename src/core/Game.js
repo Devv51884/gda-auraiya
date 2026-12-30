@@ -5,6 +5,8 @@ import { InputManager } from './InputManager.js';
 import { TextureFactory } from '../world/TextureFactory.js';
 import { WorldBuilder } from '../world/WorldBuilder.js';
 import { ChunkManager } from '../world/ChunkManager.js';
+import { LandmarksBuilder, AURAIYA_LANDMARKS } from '../world/LandmarksBuilder.js';
+import { GlbSceneManager } from '../world/GlbSceneManager.js';
 import { TrafficManager } from '../ai/TrafficManager.js';
 import { PedestrianManager } from '../ai/PedestrianManager.js';
 import { MissionManager } from '../missions/MissionManager.js';
@@ -161,6 +163,9 @@ export class Game {
     await this._nextFrame();
     this.ui.setLoadingProgress(0.78, 'Indexing real OpenStreetMap Auraiya chunks...');
     this.chunkManager = new ChunkManager(this.sceneManager.scene, this.physics, textures);
+    this.landmarksBuilder = new LandmarksBuilder(this.sceneManager.scene, this.physics);
+    this.landmarksBuilder.buildAll();
+    this.glbSceneManager = new GlbSceneManager(this.sceneManager.scene, this.physics);
     this.ui.initMinimap(mapData, this.chunkManager);
     this.ui.setCityData(this.chunkManager.getOsmData(), this.chunkManager.getCityPois());
 
@@ -173,7 +178,7 @@ export class Game {
     this.pedManager.setDensity(density);
     this.missionManager = new MissionManager(this.sceneManager.scene);
 
-    this.ui.setLoadingProgress(0.95, 'Spawning player & UP 79 GT vehicle...');
+    this.ui.setLoadingProgress(0.95, 'Spawning player & Suzuki WagonR...');
     this.player = new Player(this.sceneManager.scene, this.physics);
     this.vehicle = new Vehicle(this.sceneManager.scene, this.physics, undefined, mapData.sidewalks || []);
     this.followCamera = new FollowCamera(this.sceneManager.camera, this.physics);
@@ -182,6 +187,9 @@ export class Game {
 
     this.chunkManager.update(this.player.position, this.settings.get('graphics'));
     this.physics.step(PHYSICS_CONFIG.fixedDt);
+
+    // Stream additional Drive GLB vehicles (bike, buses, Alto 800) & NPCs progressively without blocking startup
+    this.glbSceneManager.loadAllProgressively();
 
     // Expose read-only inspection snapshot for debugging/testing
     window.__GTA_AURAIYA__ = {
@@ -294,6 +302,10 @@ export class Game {
     this.isDriving = false;
     this.vehicle.isOccupied = false;
     this.vehicle.reset();
+    this.player.setSeated(false);
+    if (this.player.root.parent !== this.sceneManager.scene) {
+      this.sceneManager.scene.add(this.player.root);
+    }
     this.player.setVisible(true);
     this.player.respawn();
     this.input.resetWalkState();
@@ -329,9 +341,16 @@ export class Game {
     this.vehicle.isOccupied = true;
     this.input.resetWalkState();
     this.input.resetDriveTouch();
-    this.player.setVisible(false);
-    this.player.resetPose();
-    this.player.teleportTo({ x: this.vehicle.position.x, y: -12, z: this.vehicle.position.z });
+
+    // Actually seat the player visibly inside the vehicle's RHD driver seat (do NOT hide!)
+    const seatAnchor = this.vehicle.getDriverSeatAnchor();
+    seatAnchor.add(this.player.root);
+    this.player.root.position.set(0, 0, 0);
+    this.player.root.rotation.set(0, 0, 0);
+    this.player.setSeated(true);
+    // Keep player physics body parked safely out of car sweep without hiding visual mesh
+    this.player.controllerData.body.setTranslation({ x: this.vehicle.position.x, y: -15, z: this.vehicle.position.z }, true);
+
     this.followCamera.manualLookTimer = 99;
     this.followCamera.setDriveView('rear');
     this.ui.setDriveCameraLabel('rear');
@@ -349,8 +368,13 @@ export class Game {
     this.input.resetWalkState();
     this.followCamera.setDriveView('rear');
     this.ui.setDriveCameraLabel('rear');
+
+    // Detach player from car seat back into world scene at collision-free exit spot
+    this.player.setSeated(false);
+    this.sceneManager.scene.add(this.player.root);
     this.player.setVisible(true);
     this.player.teleportTo(exitPos, this.vehicle.heading);
+
     this.followCamera.manualLookTimer = 99;
     this.ui.setDrivingMode(false);
     this.ui.showToast(`Exited ${this.vehicle.name}.`, 1800);
@@ -390,6 +414,11 @@ export class Game {
   }
 
   detectZone(pos) {
+    for (const lm of AURAIYA_LANDMARKS) {
+      if (['devkali_mandir', 'suditi_global_academy', 'jaypee_international_school'].includes(lm.id)) {
+        if (Math.hypot(pos.x - lm.x, pos.z - lm.z) < 95) return lm.name;
+      }
+    }
     if (this.chunkManager) return this.chunkManager.detectZone(pos);
     return 'Subhash Chowk Hub';
   }
@@ -422,11 +451,18 @@ export class Game {
     d.activeMission = this.missionManager?.getActiveMission()?.id || 'none';
     if (this.trafficManager) d.trafficActive = String(this.trafficManager.getStats().active);
     if (this.pedManager) d.pedsActive = String(this.pedManager.getStats().active);
+    if (this.glbSceneManager) {
+      const gs = this.glbSceneManager.getStats();
+      d.glbWorldLoaded = String(gs.loaded);
+      d.glbWorldFailed = String(gs.failed);
+      d.glbWorldNames = gs.names.join(',');
+    }
     d.playerX = this.player.position.x.toFixed(2);
     d.playerY = this.player.position.y.toFixed(2);
     d.playerZ = this.player.position.z.toFixed(2);
     d.playerState = this.isDriving ? 'driving' : this.player.state;
     d.playerVisible = String(this.player.root.visible);
+    d.playerSeated = String(this.player.isSeated);
     d.playerGlb = this.player.glbStatus;
     d.playerAnimMode = this.player.animMode;
     d.grounded = String(this.isDriving ? true : this.player.isGrounded);
@@ -540,6 +576,9 @@ export class Game {
       // Interpolate visual vehicle mesh cleanly between physics ticks
       const alpha = this.accumulator / fixedDt;
       this.vehicle.syncVisual(alpha);
+      if (this.isDriving) {
+        this.player.updateSeated(dt, this.vehicle.steerAngle);
+      }
 
       const focusPos = this.isDriving ? this.vehicle.root.position : this.player.position;
       const focusYaw = this.isDriving ? this.vehicle.root.rotation.y : this.player.facingYaw;
@@ -557,6 +596,7 @@ export class Game {
       );
 
       this.worldBuilder.update(dt);
+      if (this.glbSceneManager) this.glbSceneManager.update(dt);
       if (this.chunkManager) {
         this.chunkManager.update(focusPos, this.settings.get('graphics'));
       }

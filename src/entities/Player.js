@@ -41,6 +41,8 @@ export class Player {
     this.mixer = null;
     this.bones = null;
     this.boneRest = {};
+    this.isSeated = false;
+    this.seatPhase = 0;
 
     this.controllerData = this.physics.createPlayerController(this.spawn);
     this.buildCharacterMesh();
@@ -281,7 +283,7 @@ export class Player {
       });
   }
 
-  _applyBoneDelta(key, angleX, angleZ = 0) {
+  _applyBoneDelta(key, angleX, angleZ = 0, blend = 1.0) {
     const bone = this.bones?.[key];
     const rest = this.boneRest?.[key];
     if (!bone || !rest) return;
@@ -293,7 +295,66 @@ export class Player {
     }
     // Transform model-space delta into bone parent's frame: inv(Mp) * delta * Mp * restLocal
     _tmpParentQ.copy(rest.invParentModelQ).multiply(_tmpQ1).multiply(rest.parentModelQ);
-    bone.quaternion.copy(_tmpParentQ).multiply(rest.localQ);
+    _tmpInvParentQ.copy(_tmpParentQ).multiply(rest.localQ);
+    if (blend >= 0.999) {
+      bone.quaternion.copy(_tmpInvParentQ);
+    } else {
+      bone.quaternion.slerp(_tmpInvParentQ, blend);
+    }
+  }
+
+  setSeated(seated) {
+    this.isSeated = seated;
+    if (this.contactShadow) {
+      this.contactShadow.visible = !seated;
+    }
+    if (seated) {
+      this.state = 'driving';
+      this.root.visible = true;
+      this.updateSeated(1.0, 0);
+    } else {
+      this.root.position.set(this.position.x, this.position.y, this.position.z);
+      this.root.rotation.set(0, this.facingYaw, 0);
+      this.resetPose();
+    }
+  }
+
+  updateSeated(dt, steerAngle = 0) {
+    if (!this.isSeated) return;
+    this.seatPhase += dt * 1.8;
+    const idleBreath = Math.sin(this.seatPhase) * 0.015;
+    const steerTurn = THREE.MathUtils.clamp(steerAngle * 0.55, -0.28, 0.28);
+
+    if (this.glbGroup && this.bones) {
+      // Lower GLB slightly so hips sit directly on WagonR seat cushion
+      this.glbGroup.position.set(0, -0.32, 0);
+      this.glbGroup.rotation.set(0, 0, 0);
+      const b = Math.min(1, dt * 10);
+      this._applyBoneDelta('spine', -0.10 + idleBreath, steerTurn * 0.25, b);
+      this._applyBoneDelta('spine1', -0.04, steerTurn * 0.25, b);
+      // Thighs forward onto seat cushion, knees bent cleanly down into footwell
+      this._applyBoneDelta('leftUpLeg', -1.48, 0.08, b);
+      this._applyBoneDelta('rightUpLeg', -1.48, -0.08, b);
+      this._applyBoneDelta('leftLeg', 1.44, 0, b);
+      this._applyBoneDelta('rightLeg', 1.44, 0, b);
+      // Arms raised forward gripping steering wheel rim; react subtly to steering!
+      this._applyBoneDelta('leftArm', -1.04 - steerTurn * 0.24, -0.24, b);
+      this._applyBoneDelta('rightArm', -1.04 + steerTurn * 0.24, 0.24, b);
+      this._applyBoneDelta('leftForeArm', -0.52, 0, b);
+      this._applyBoneDelta('rightForeArm', -0.52, 0, b);
+    } else if (this.bodyGroup) {
+      // Fallback procedural seated pose
+      this.bodyGroup.position.y = -0.32;
+      this.bodyGroup.rotation.x = -0.06;
+      this.leftLeg.pivot.rotation.x = -1.45;
+      this.rightLeg.pivot.rotation.x = -1.45;
+      this.leftLeg.shinGroup.rotation.x = 1.4;
+      this.rightLeg.shinGroup.rotation.x = 1.4;
+      this.leftArm.pivot.rotation.x = -1.0;
+      this.rightArm.pivot.rotation.x = -1.0;
+      this.leftArm.forearm.rotation.x = -0.4;
+      this.rightArm.forearm.rotation.x = -0.4;
+    }
   }
 
   get collider() {
@@ -423,13 +484,20 @@ export class Player {
       y: cur.y + corrected.y,
       z: cur.z + corrected.z,
     };
+    // Prevent shoes from sinking below the asphalt road plane (y = 0)
+    const minCenterY = halfHeight + radius;
+    if (nextPos.y < minCenterY) {
+      nextPos.y = minCenterY;
+      if (this.velocityY < 0) this.velocityY = -0.4;
+      this.isGrounded = true;
+    }
     // Single clean kinematic position write
     body.setTranslation(nextPos, true);
 
     if (groundedNow && this.velocityY <= 0) {
       this.isGrounded = true;
       this.velocityY = -1.2; // Gentle downward stickiness for snap-to-ground
-    } else {
+    } else if (nextPos.y > minCenterY + 0.02) {
       this.isGrounded = groundedNow;
     }
 
@@ -442,7 +510,7 @@ export class Player {
       this.facingYaw += diff * Math.min(1, PLAYER_CONFIG.turnSpeed * dt);
     }
 
-    this.position.set(nextPos.x, nextPos.y - (halfHeight + radius), nextPos.z);
+    this.position.set(nextPos.x, Math.max(0, nextPos.y - (halfHeight + radius)), nextPos.z);
 
     // Safety respawn if somehow fallen below ground
     if (this.position.y < -15) {
@@ -454,6 +522,7 @@ export class Player {
   }
 
   updateAnimation(dt, isRunning) {
+    if (this.isSeated) return;
     if (!this.isGrounded) {
       this.state = 'jump';
     } else if (this.horizontalSpeed > 5.5 && isRunning) {

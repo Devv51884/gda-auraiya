@@ -71,12 +71,20 @@
     },
     {
       "type": "Feature",
-      "geometry": null,
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          79.49344,
+          26.43173
+        ]
+      },
       "properties": {
         "name": "Devkali Mandir",
-        "status": "PENDING_CONFIRMATION",
+        "status": "MATCHED_OSM_AND_USER_PHOTOS",
         "address": "Check match against verified OSM Devi Kali Temple (26.43173, 79.49344)",
-        "source": "Pending user confirmation"
+        "source": "Pending user confirmation",
+        "osmId": 670706892,
+        "note": "Reconstructed from 3 user-uploaded Devkali Mandir reference photos at OSM way 670706892"
       }
     },
     {

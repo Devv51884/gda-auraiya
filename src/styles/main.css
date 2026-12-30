@@ -702,6 +702,150 @@ body {
   grid-template-columns: repeat(4, 1fr);
 }
 
+/* ===== MILESTONE 5.1 FULL-SCREEN LEAFLET MAP ===== */
+.screen-overlay {
+  z-index: 85;
+}
+
+#btn-open-locations {
+  pointer-events: auto;
+  position: relative;
+  z-index: 60;
+  touch-action: manipulation;
+}
+
+.fullmap-shell {
+  width: min(1180px, 98vw);
+  height: min(760px, 96vh);
+  background: var(--panel-solid);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72);
+}
+
+.fullmap-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.7rem 1rem;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.fullmap-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.fullmap-body {
+  display: grid;
+  grid-template-columns: 1fr 310px;
+  flex: 1;
+  min-height: 0;
+}
+
+.fullmap-canvas-wrap {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 220px;
+  background: #0f172a;
+}
+
+.leaflet-full-map {
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  background: #101820;
+}
+
+.fullmap-status {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  top: 10px;
+  z-index: 500;
+  background: rgba(15, 23, 42, 0.92);
+  color: #fbbf24;
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  border-radius: 8px;
+  padding: 0.45rem 0.75rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+.fullmap-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.75rem;
+  overflow-y: auto;
+  border-left: 1px solid var(--border);
+  background: rgba(11, 15, 20, 0.94);
+}
+
+.fullmap-done-btn {
+  margin-top: auto;
+  width: 100%;
+}
+
+.map-player-icon {
+  background: transparent;
+  border: none;
+}
+
+.map-player-arrow {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  color: #f59e0b;
+  font-size: 1.05rem;
+  text-shadow: 0 0 6px #000, 0 0 2px #000;
+}
+
+.map-popup {
+  min-width: 170px;
+  color: #0f172a;
+}
+
+.map-popup-title {
+  font-weight: 700;
+  font-size: 0.86rem;
+  margin-bottom: 3px;
+}
+
+.map-popup-meta {
+  font-size: 0.72rem;
+  line-height: 1.3;
+  color: #334155;
+  margin-bottom: 6px;
+}
+
+.map-popup-go {
+  width: 100%;
+  padding: 0.32rem 0.6rem;
+}
+
+@media (max-width: 780px) {
+  .fullmap-body {
+    grid-template-columns: 1fr;
+    grid-template-rows: 58% 42%;
+  }
+  .fullmap-sidebar {
+    border-left: none;
+    border-top: 1px solid var(--border);
+  }
+  .fullmap-header .modal-title {
+    font-size: 1.3rem;
+  }
+}
+
 .seg-btn {
   appearance: none;
   background: rgba(255, 255, 255, 0.05);

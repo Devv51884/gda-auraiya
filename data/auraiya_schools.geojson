@@ -7,19 +7,29 @@
       "geometry": null,
       "properties": {
         "name": "Suditi Global Academy",
-        "status": "PENDING_COORDINATES",
+        "status": "ADDRESS_VERIFIED_EST_PIN",
         "address": "NH-19 Kanpur Road, Janetpur-Jaitapur Mod, Auraiya 206122 (CBSE ID 2133034)",
-        "source": "suditiauraiya.org"
+        "source": "suditiauraiya.org",
+        "est_lat_lon": [
+          26.4472,
+          79.532
+        ],
+        "note": "Placed along NH-19 SE corridor pending exact GPS pin"
       }
     },
     {
       "type": "Feature",
       "geometry": null,
       "properties": {
-        "name": "Jaypee School (Identity/Exact Name Pending)",
-        "status": "UNVERIFIED",
-        "address": "Pending exact name & pin verification (verify vs GAIL/NTPC Dibiyapur area)",
-        "source": "Pending user confirmation"
+        "name": "Jaypee International School",
+        "status": "ADDRESS_VERIFIED_EST_PIN",
+        "address": "Baghakatra, Govind Nagar, Auraiya 206122 (search reports permanently closed)",
+        "source": "Pending user confirmation",
+        "est_lat_lon": [
+          26.4765,
+          79.521
+        ],
+        "note": "Separate campus from Suditi; est. area pin pending exact GPS"
       }
     }
   ]

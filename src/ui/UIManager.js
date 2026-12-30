@@ -1,6 +1,8 @@
 import { GRAPHICS_PRESETS, TRAFFIC_DENSITY_PRESETS, INITIAL_PLAYER_STATE } from '../config/constants.js';
 import { formatCoordinates } from '../world/GeoProjection.js';
+import { AURAIYA_LANDMARKS } from '../world/LandmarksBuilder.js';
 import { Minimap } from './Minimap.js';
+import { FullMap } from './FullMap.js';
 import { MobileControls } from './MobileControls.js';
 
 /**
@@ -314,50 +316,35 @@ export class UIManager {
         </div>
       </section>
 
-      <!-- AURAIYA MAP & LOCATIONS MODAL -->
-      <section id="screen-locations" class="screen screen-overlay hidden">
-        <div class="modal-card modal-wide modal-scroll">
-          <div class="modal-header">
-            <h2 class="modal-title"><i class="fa-solid fa-map-location-dot" aria-hidden="true"></i> AURAIYA CITY MAP</h2>
-            <button id="btn-close-locations" type="button" class="btn-close" aria-label="Close map">&times;</button>
+      <!-- AURAIYA FULL-SCREEN INTERACTIVE MAP -->
+      <section id="screen-locations" class="screen screen-overlay hidden" role="dialog" aria-modal="true" aria-label="Auraiya Full Screen Map">
+        <div class="fullmap-shell">
+          <div class="fullmap-header">
+            <h2 class="modal-title"><i class="fa-solid fa-map-location-dot" aria-hidden="true"></i> AURAIYA MAP</h2>
+            <div class="fullmap-header-actions">
+              <button id="btn-fullmap-zoom-in" type="button" class="mini-btn" aria-label="Zoom in"><i class="fa-solid fa-plus" aria-hidden="true"></i></button>
+              <button id="btn-fullmap-zoom-out" type="button" class="mini-btn" aria-label="Zoom out"><i class="fa-solid fa-minus" aria-hidden="true"></i></button>
+              <button id="btn-close-locations" type="button" class="btn-close" aria-label="Close map">&times;</button>
+            </div>
           </div>
 
-          <div class="loc-grid">
-            <div class="loc-map-col">
-              <div id="regional-map-svg-wrap" class="regional-map-wrap"></div>
-              <div class="map-legend">
-                <span><i class="fa-solid fa-road legend-nh" aria-hidden="true"></i> NH-19</span>
-                <span><i class="fa-solid fa-road legend-sh" aria-hidden="true"></i> SH-21</span>
-                <span><i class="fa-solid fa-water legend-river" aria-hidden="true"></i> Yamuna</span>
-                <span><i class="fa-solid fa-building legend-hosp" aria-hidden="true"></i> Hospital</span>
-                <span><i class="fa-solid fa-gas-pump legend-fuel" aria-hidden="true"></i> Fuel</span>
-                <span><i class="fa-solid fa-bus legend-bus" aria-hidden="true"></i> Bus</span>
-                <span><i class="fa-solid fa-square-parking legend-park" aria-hidden="true"></i> Parking</span>
-              </div>
-              <div class="osm-attr-box">
-                <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
-                <span>Road geometry, District Hospital, Arya Clinic, Yamuna river &amp; town pins: <strong>Data &copy; OpenStreetMap contributors (ODbL 1.0)</strong>. Subhash Chowk central block &amp; extra UP shops/stations are clearly marked gameplay placeholders.</span>
-              </div>
-              <div class="mission-preview-box">
-                <div class="mission-preview-head">
-                  <i class="fa-solid fa-flag-checkered" aria-hidden="true"></i> PASSENGER RIDES (LIVE)
-                </div>
-                <div class="mission-preview-item">Sunita &rarr; District Hospital <span>+₹ 350</span></div>
-                <div class="mission-preview-item">Vikram &rarr; Arya Clinic <span>+₹ 280</span></div>
-                <div class="mission-preview-item">Dr. Mehta &rarr; Subhash Chowk <span>+₹ 400</span></div>
-              </div>
+          <div class="fullmap-body">
+            <div class="fullmap-canvas-wrap">
+              <div id="leaflet-full-map" class="leaflet-full-map"></div>
+              <div id="fullmap-status" class="fullmap-status hidden"></div>
             </div>
 
-            <div class="loc-list-col">
-              <h3 class="ctrl-heading"><i class="fa-solid fa-location-dot" aria-hidden="true"></i> PLAYABLE CITY ZONES</h3>
+            <aside class="fullmap-sidebar">
+              <h3 class="ctrl-heading"><i class="fa-solid fa-location-dot" aria-hidden="true"></i> PLAYABLE LANDMARKS</h3>
               <div id="loc-list-playable" class="loc-list"></div>
               <h3 class="ctrl-heading loc-sub-head"><i class="fa-solid fa-compass" aria-hidden="true"></i> REGIONAL ANCHORS</h3>
               <div id="loc-list-regional" class="loc-list"></div>
-            </div>
-          </div>
-
-          <div class="modal-footer">
-            <button id="btn-done-locations" type="button" class="btn btn-primary">CLOSE</button>
+              <div class="osm-attr-box">
+                <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
+                <span><strong>Data &copy; OpenStreetMap contributors (ODbL 1.0)</strong>. Devkali Mandir verified via OSM <code>way 670706892</code>; Suditi &amp; Jaypee use honestly marked area pins pending exact GPS.</span>
+              </div>
+              <button id="btn-done-locations" type="button" class="btn btn-primary fullmap-done-btn">CLOSE MAP</button>
+            </aside>
           </div>
         </div>
       </section>
@@ -374,9 +361,12 @@ export class UIManager {
     this.settingsEl = this.root.querySelector('#screen-settings');
     this.controlsEl = this.root.querySelector('#screen-controls');
     this.locationsEl = this.root.querySelector('#screen-locations');
-    this.regionalMapWrap = this.root.querySelector('#regional-map-svg-wrap');
+    this.fullMapEl = this.root.querySelector('#leaflet-full-map');
+    this.fullMapStatusEl = this.root.querySelector('#fullmap-status');
     this.playableListEl = this.root.querySelector('#loc-list-playable');
     this.regionalListEl = this.root.querySelector('#loc-list-regional');
+    this.fullMap = null;
+    this._lastFocusYaw = 0;
 
     this.minimapCanvas = this.root.querySelector('#minimap-canvas');
     this.coordsEl = this.root.querySelector('#hud-coords');
@@ -455,16 +445,28 @@ export class UIManager {
       });
     }
 
-    this.root.querySelector('#btn-map-zoom-in').addEventListener('click', () => {
+    this.root.querySelector('#btn-map-zoom-in').addEventListener('click', (e) => {
+      e.stopPropagation();
       if (this.minimap) this.minimap.zoomIn();
     });
-    this.root.querySelector('#btn-map-zoom-out').addEventListener('click', () => {
+    this.root.querySelector('#btn-map-zoom-out').addEventListener('click', (e) => {
+      e.stopPropagation();
       if (this.minimap) this.minimap.zoomOut();
     });
-    this.root.querySelector('#btn-open-locations').addEventListener('click', () => {
-      this._renderLocationsModal(this._lastFocusPos);
-      this.openModal('locations');
+    this.root.querySelector('#btn-fullmap-zoom-in').addEventListener('click', () => {
+      if (this.fullMap) this.fullMap.zoomIn();
     });
+    this.root.querySelector('#btn-fullmap-zoom-out').addEventListener('click', () => {
+      if (this.fullMap) this.fullMap.zoomOut();
+    });
+    const openMapBtn = this.root.querySelector('#btn-open-locations');
+    const handleOpenMap = (e) => {
+      e.stopPropagation();
+      this.openModal('locations');
+      this._renderLocationsModal(this._lastFocusPos);
+    };
+    openMapBtn.addEventListener('click', handleOpenMap);
+    openMapBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
 
     this.touchToggleBtn.addEventListener('click', () => {
       const currentlyOn = this.settings.shouldShowTouchControls();
@@ -537,94 +539,49 @@ export class UIManager {
   }
 
   _renderLocationsModal(focusPos) {
-    if (!this._osmData) return;
-    const osm = this._osmData;
+    const fp = focusPos || { x: 0, z: 0 };
+    if (!this.fullMap && this.fullMapEl) {
+      this.fullMap = new FullMap(this.fullMapEl, this.fullMapStatusEl, {
+        onTeleport: (x, z, label, yaw) => {
+          if (this.callbacks.onTeleport) {
+            this.callbacks.onTeleport(x, z, label, yaw);
+          }
+        },
+      });
+      this.fullMap.init(this._osmData, AURAIYA_LANDMARKS);
+    }
+    if (this.fullMap) {
+      this.fullMap.open(fp, this._lastFocusYaw || 0);
+    }
 
-    // 1. Render lightweight SVG Regional Overview directly from real OSM NH-19 + Yamuna polylines
-    const vw = 340;
-    const vh = 220;
-    // Regional bbox covering Sarai Ajitmal (W), Dibiyapur (NE), Yamuna (S)
-    const minX = -21000;
-    const maxX = 11000;
-    const minZ = -20500;
-    const maxZ = 8000;
-    const sx = (x) => (((x - minX) / (maxX - minX)) * (vw - 24) + 12).toFixed(1);
-    const sy = (z) => (((z - minZ) / (maxZ - minZ)) * (vh - 24) + 12).toFixed(1);
-
-    const makePaths = (lines, color, width) =>
-      lines
-        .map((pts) => {
-          const d = pts.map(([px, pz], i) => `${i === 0 ? 'M' : 'L'}${sx(px)},${sy(pz)}`).join(' ');
-          return `<path d="${d}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"/>`;
-        })
-        .join('');
-
-    const pins = osm.anchors
-      .filter((a) => ['subhash_chowk', 'dibiyapur', 'phaphund', 'muradganj', 'sarai_ajitmal', 'yamuna_river'].includes(a.id))
-      .map((a) => {
-        const px = sx(a.x);
-        const py = sy(a.z);
-        const col = a.id === 'subhash_chowk' ? '#f59e0b' : a.id === 'yamuna_river' ? '#38bdf8' : '#e2e8f0';
-        const short = a.id === 'subhash_chowk' ? 'Auraiya' : a.id === 'sarai_ajitmal' ? 'Ajitmal' : a.id === 'yamuna_river' ? 'Yamuna' : a.name;
-        return `<g><circle cx="${px}" cy="${py}" r="${a.id === 'subhash_chowk' ? 4.5 : 3}" fill="${col}" stroke="#0b0f14" stroke-width="1"/><text x="${Number(px) + 5}" y="${Number(py) + 3}" fill="${col}" font-size="9" font-weight="700">${short}</text></g>`;
-      })
-      .join('');
-
-    this.regionalMapWrap.innerHTML = `
-      <svg viewBox="0 0 ${vw} ${vh}" class="regional-svg" role="img" aria-label="Auraiya district OpenStreetMap overview">
-        <rect width="${vw}" height="${vh}" rx="8" fill="#101820"/>
-        ${makePaths(osm.regional.yamuna || [], '#0ea5e9', 2.4)}
-        ${makePaths(osm.regional.nh19 || [], '#f59e0b', 2.0)}
-        ${pins}
-        <text x="${vw - 10}" y="16" text-anchor="end" fill="#94a3b8" font-size="9" font-weight="700">N ▲</text>
-        <text x="10" y="${vh - 8}" fill="#64748b" font-size="8">Real OSM corridor • © OpenStreetMap contributors</text>
-      </svg>
-    `;
-
-    // 2. Playable City Locations (with safe offset fast-travel GO button facing the landmark!)
-    const playableItems = [
-      ...osm.anchors.filter((a) => a.playable).map((a) => {
-        const spawnX = a.id === 'district_hospital' ? a.x + 18 : a.id === 'arya_clinic' ? a.x + 18 : a.id === 'subhash_chowk' ? 14 : a.x;
-        const spawnZ = a.id === 'district_hospital' ? a.z + 16 : a.id === 'arya_clinic' ? a.z + 16 : a.id === 'subhash_chowk' ? 22 : a.z;
-        const yaw = a.id === 'subhash_chowk' ? Math.PI : Math.atan2(a.x - spawnX, a.z - spawnZ);
-        return {
-          name: a.name,
-          x: spawnX,
-          z: spawnZ,
-          yaw,
-          verified: a.verified,
-          note: a.sourceNote,
-          icon: a.category === 'hospital' || a.category === 'clinic' ? 'fa-building' : a.category === 'highway' ? 'fa-road' : 'fa-location-dot',
-        };
-      }),
-      ...this._cityPois
-        .filter((p) => p.type === 'fuel')
-        .map((p) => {
-          const sx = p.x + 14;
-          const sz = p.z + 12;
-          return {
-            name: p.name.replace(' (Placeholder)', ''),
-            x: sx,
-            z: sz,
-            yaw: Math.atan2(p.x - sx, p.z - sz),
-            verified: false,
-            note: 'UP-style placeholder petrol station near real corridor',
-            icon: 'fa-gas-pump',
-          };
-        }),
-    ];
+    // Playable landmarks list (with shared coords + GO fast-travel)
+    const playableItems = AURAIYA_LANDMARKS.filter((a) => a.playable).map((a) => ({
+      name: a.name,
+      lat: a.lat,
+      lon: a.lon,
+      x: a.spawnX ?? a.x,
+      z: a.spawnZ ?? a.z,
+      yaw: a.yaw ?? 0,
+      verified: a.verified,
+      note: a.note,
+      icon:
+        a.category === 'temple' ? 'fa-gopuram'
+          : a.category === 'school' ? 'fa-school'
+            : a.category === 'hospital' ? 'fa-building'
+              : 'fa-location-dot',
+    }));
 
     this.playableListEl.innerHTML = '';
     for (const item of playableItems) {
-      const dx = item.x - focusPos.x;
-      const dz = item.z - focusPos.z;
+      const dx = item.x - fp.x;
+      const dz = item.z - fp.z;
       const row = document.createElement('div');
       row.className = 'loc-row';
       row.innerHTML = `
         <div class="loc-row-main">
           <i class="fa-solid ${item.icon} loc-icon" aria-hidden="true"></i>
           <div>
-            <div class="loc-name">${item.name} <span class="loc-badge ${item.verified ? 'is-osm' : 'is-ph'}">${item.verified ? 'OSM' : 'HUB/PH'}</span></div>
+            <div class="loc-name">${item.name} <span class="loc-badge ${item.verified ? 'is-osm' : 'is-ph'}">${item.verified ? 'OSM' : 'EST'}</span></div>
             <div class="loc-meta">${this._formatDist(Math.hypot(dx, dz))} ${this._bearingLabel(dx, dz)} &bull; ${item.note}</div>
           </div>
         </div>
@@ -638,23 +595,22 @@ export class UIManager {
       this.playableListEl.appendChild(row);
     }
 
-    // 3. Regional Anchors (outside starter chunked playable box — real verified distances & coords!)
-    const regAnchors = osm.anchors.filter((a) => !a.playable);
+    // Regional anchors list
+    const regAnchors = AURAIYA_LANDMARKS.filter((a) => !a.playable);
     this.regionalListEl.innerHTML = regAnchors
       .map((a) => {
-        const dx = a.x - focusPos.x;
-        const dz = a.z - focusPos.z;
-        const icon = a.category === 'river' ? 'fa-water' : 'fa-compass';
+        const dx = a.x - fp.x;
+        const dz = a.z - fp.z;
         return `
           <div class="loc-row">
             <div class="loc-row-main">
-              <i class="fa-solid ${icon} loc-icon loc-icon-muted" aria-hidden="true"></i>
+              <i class="fa-solid fa-compass loc-icon loc-icon-muted" aria-hidden="true"></i>
               <div>
-                <div class="loc-name">${a.name} <span class="loc-badge is-osm">VERIFIED</span></div>
+                <div class="loc-name">${a.name} <span class="loc-badge is-osm">OSM</span></div>
                 <div class="loc-meta">${a.lat.toFixed(4)}°N ${a.lon.toFixed(4)}°E &bull; ${this._formatDist(Math.hypot(dx, dz))} ${this._bearingLabel(dx, dz)}</div>
               </div>
             </div>
-            <span class="loc-future">M4+</span>
+            <span class="loc-future">PIN</span>
           </div>
         `;
       })
@@ -814,6 +770,7 @@ export class UIManager {
     updateStats = true,
   }) {
     this._lastFocusPos = focusPos;
+    this._lastFocusYaw = focusYaw;
     if (updateMinimap && this.minimap) {
       this.minimap.render(focusPos, focusYaw, cameraYaw, vehicle, isDriving, mapExtra);
     }
