@@ -5,16 +5,19 @@ import { InputManager } from './InputManager.js';
 import { TextureFactory } from '../world/TextureFactory.js';
 import { WorldBuilder } from '../world/WorldBuilder.js';
 import { ChunkManager } from '../world/ChunkManager.js';
+import { TrafficManager } from '../ai/TrafficManager.js';
+import { PedestrianManager } from '../ai/PedestrianManager.js';
+import { MissionManager } from '../missions/MissionManager.js';
 import { Player } from '../entities/Player.js';
 import { FollowCamera } from '../entities/FollowCamera.js';
 import { Vehicle } from '../vehicles/Vehicle.js';
-import { PHYSICS_CONFIG, VEHICLE_CONFIG } from '../config/constants.js';
+import { PHYSICS_CONFIG, VEHICLE_CONFIG, INITIAL_PLAYER_STATE, STORAGE_KEYS } from '../config/constants.js';
 import { UIManager } from '../ui/UIManager.js';
 
 /**
  * Top-level game orchestrator owning fixed-timestep physics accumulator,
- * chunk-based OSM world streaming, visual interpolation, throttled HUD/minimap
- * updates, and live perf diagnostics.
+ * chunk-based OSM world streaming, AI traffic, sidewalk pedestrians, NPC
+ * passenger transport missions, visual interpolation, and perf diagnostics.
  */
 export class Game {
   constructor(canvas, uiRoot) {
@@ -22,6 +25,10 @@ export class Game {
     this.uiRoot = uiRoot;
     this.mode = 'loading'; // 'loading' | 'menu' | 'playing' | 'paused'
     this.isDriving = false;
+
+    this.wallet = INITIAL_PLAYER_STATE.wallet;
+    this.missionsCompleted = 0;
+    this._loadProgress();
 
     this.settings = new SettingsManager();
     this.input = new InputManager(this.canvas, this.settings);
@@ -37,13 +44,19 @@ export class Game {
         onMainMenu: () => this.returnToMenu(),
         onTeleport: (x, z, label, yaw) => this.teleportToLocation(x, z, label, yaw),
         onToggleCamera: () => this.toggleDriveCamera(),
+        onAcceptMission: (mission) => this.acceptMission(mission),
+        onCancelMission: () => this.cancelMission(),
       },
     });
+    this.ui.setWallet(this.wallet);
 
     this.sceneManager = null;
     this.physics = null;
     this.worldBuilder = null;
     this.chunkManager = null;
+    this.trafficManager = null;
+    this.pedManager = null;
+    this.missionManager = null;
     this.player = null;
     this.vehicle = null;
     this.followCamera = null;
@@ -66,6 +79,7 @@ export class Game {
     this.lastDataMode = '';
 
     this.currentInteractable = null;
+    this.currentNpc = null;
 
     this.settings.subscribe((vals) => {
       if (this.sceneManager) {
@@ -78,7 +92,50 @@ export class Game {
         const focus = this.isDriving ? this.vehicle.position : this.player.position;
         this.chunkManager.update(focus, vals.graphics);
       }
+      if (this.trafficManager) {
+        this.trafficManager.setDensity(vals.trafficDensity || 'low');
+      }
+      if (this.pedManager) {
+        this.pedManager.setDensity(vals.trafficDensity || 'low');
+      }
     });
+  }
+
+  _loadProgress() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.save);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (typeof parsed.wallet === 'number') this.wallet = parsed.wallet;
+      if (typeof parsed.missionsCompleted === 'number') this.missionsCompleted = parsed.missionsCompleted;
+    } catch {
+      // Ignore invalid save data
+    }
+  }
+
+  _saveProgress() {
+    try {
+      localStorage.setItem(
+        STORAGE_KEYS.save,
+        JSON.stringify({ wallet: this.wallet, missionsCompleted: this.missionsCompleted })
+      );
+    } catch {
+      // Ignore quota errors
+    }
+  }
+
+  acceptMission(mission) {
+    if (!this.missionManager || !mission) return;
+    this.missionManager.acceptMission(mission);
+    this.ui.showToast(`Ride started! Drop ${mission.passenger} at ${mission.destName} (+₹ ${mission.reward}).`, 4000);
+    this._syncTelemetryAttrs(true);
+  }
+
+  cancelMission() {
+    if (!this.missionManager) return;
+    this.missionManager.cancelMission();
+    this.ui.showToast('Passenger ride cancelled.', 2200);
+    this._syncTelemetryAttrs(true);
   }
 
   async init() {
@@ -87,27 +144,36 @@ export class Game {
     this.sceneManager = new SceneManager(this.canvas, this.settings);
 
     await this._nextFrame();
-    this.ui.setLoadingProgress(0.35, 'Initializing Rapier.js physics WASM...');
+    this.ui.setLoadingProgress(0.32, 'Initializing Rapier.js physics WASM...');
     this.physics = new PhysicsWorld();
     await this.physics.init();
 
     await this._nextFrame();
-    this.ui.setLoadingProgress(0.56, 'Generating Auraiya street materials...');
+    this.ui.setLoadingProgress(0.50, 'Generating Auraiya street materials...');
     const maxAniso = Math.min(4, this.sceneManager.renderer.capabilities.getMaxAnisotropy() || 2);
     const textures = new TextureFactory(maxAniso);
 
     await this._nextFrame();
-    this.ui.setLoadingProgress(0.72, 'Building Subhash Chowk hub...');
+    this.ui.setLoadingProgress(0.66, 'Building Subhash Chowk hub...');
     this.worldBuilder = new WorldBuilder(this.sceneManager.scene, this.physics, textures);
     const mapData = this.worldBuilder.build();
 
     await this._nextFrame();
-    this.ui.setLoadingProgress(0.84, 'Indexing real OpenStreetMap Auraiya chunks...');
+    this.ui.setLoadingProgress(0.78, 'Indexing real OpenStreetMap Auraiya chunks...');
     this.chunkManager = new ChunkManager(this.sceneManager.scene, this.physics, textures);
     this.ui.initMinimap(mapData, this.chunkManager);
     this.ui.setCityData(this.chunkManager.getOsmData(), this.chunkManager.getCityPois());
 
-    this.ui.setLoadingProgress(0.93, 'Spawning player & UP 79 GT vehicle...');
+    await this._nextFrame();
+    this.ui.setLoadingProgress(0.88, 'Spawning AI traffic, pedestrians & NPCs...');
+    const density = this.settings.get('trafficDensity') || 'low';
+    this.trafficManager = new TrafficManager(this.sceneManager.scene, this.worldBuilder, this.chunkManager.getOsmData());
+    this.trafficManager.setDensity(density);
+    this.pedManager = new PedestrianManager(this.sceneManager.scene);
+    this.pedManager.setDensity(density);
+    this.missionManager = new MissionManager(this.sceneManager.scene);
+
+    this.ui.setLoadingProgress(0.95, 'Spawning player & UP 79 GT vehicle...');
     this.player = new Player(this.sceneManager.scene, this.physics);
     this.vehicle = new Vehicle(this.sceneManager.scene, this.physics, undefined, mapData.sidewalks || []);
     this.followCamera = new FollowCamera(this.sceneManager.camera, this.physics);
@@ -125,6 +191,12 @@ export class Game {
           mode: this.mode,
           driving: this.isDriving,
           preset: this.settings.get('graphics'),
+          trafficDensity: this.settings.get('trafficDensity'),
+          wallet: this.wallet,
+          missionsCompleted: this.missionsCompleted,
+          activeMission: this.missionManager?.getActiveMission() || null,
+          traffic: this.trafficManager?.getStats() || null,
+          peds: this.pedManager?.getStats() || null,
           player: {
             x: Number(this.player.position.x.toFixed(2)),
             y: Number(this.player.position.y.toFixed(2)),
@@ -325,6 +397,8 @@ export class Game {
   handleEscape() {
     if (this.ui.activeModal) {
       this.ui.closeModal();
+    } else if (this.ui.dialogueNpc) {
+      this.ui.closeDialogue();
     } else if (this.mode === 'playing') {
       this.pauseGame();
     } else if (this.mode === 'paused') {
@@ -342,6 +416,12 @@ export class Game {
     if (force || d.mode !== this.mode) d.mode = this.mode;
     d.driving = String(this.isDriving);
     d.preset = this.settings.get('graphics');
+    d.trafficDensity = this.settings.get('trafficDensity') || 'low';
+    d.wallet = String(this.wallet);
+    d.missionsCompleted = String(this.missionsCompleted);
+    d.activeMission = this.missionManager?.getActiveMission()?.id || 'none';
+    if (this.trafficManager) d.trafficActive = String(this.trafficManager.getStats().active);
+    if (this.pedManager) d.pedsActive = String(this.pedManager.getStats().active);
     d.playerX = this.player.position.x.toFixed(2);
     d.playerY = this.player.position.y.toFixed(2);
     d.playerZ = this.player.position.z.toFixed(2);
@@ -398,6 +478,9 @@ export class Game {
 
     if (this.mode === 'menu') {
       this.worldBuilder.update(dt);
+      if (this.trafficManager) this.trafficManager.update(dt, { x: 0, z: 0 }, null, this.vehicle.position, false);
+      if (this.pedManager) this.pedManager.update(dt, { x: 0, z: 0 }, null, false);
+      if (this.missionManager) this.missionManager.update(dt, { x: 0, z: 0 });
       this.followCamera.updateMenuOrbit(dt);
       this.sceneManager.updateShadowFocus({ x: 0, z: 0 });
     } else if (this.mode === 'playing') {
@@ -410,7 +493,10 @@ export class Game {
         if (this.isDriving) {
           this.exitVehicle();
         } else if (this.isPlayerNearVehicle()) {
+          this.ui.closeDialogue();
           this.enterVehicle();
+        } else if (this.currentNpc) {
+          this.ui.openDialogue(this.currentNpc);
         } else if (this.currentInteractable) {
           this.ui.showToast(this.currentInteractable.message, 5200);
         }
@@ -439,8 +525,10 @@ export class Game {
         subSteps += 1;
       }
       if (needsPhysicsStep && subSteps > 0) {
-        // Step Rapier once per frame after kinematic updates (prevents redundant multi-step overhead)
         this.physics.step(fixedDt);
+      }
+      if (this.isDriving && this.trafficManager) {
+        this.trafficManager.resolvePlayerCarBump(this.vehicle);
       }
       this.physicsMs = this.physicsMs * 0.8 + (performance.now() - tPhysStart) * 0.2;
       this.lastSubSteps = subSteps;
@@ -468,16 +556,38 @@ export class Game {
       if (this.chunkManager) {
         this.chunkManager.update(focusPos, this.settings.get('graphics'));
       }
+      if (this.trafficManager) {
+        this.trafficManager.update(dt, focusPos, this.player.position, this.vehicle.position, this.isDriving);
+      }
+      if (this.pedManager) {
+        this.pedManager.update(dt, focusPos, this.player.position, this.isDriving);
+      }
+      let missionDistance = null;
+      if (this.missionManager) {
+        const res = this.missionManager.update(dt, focusPos);
+        missionDistance = res.distance;
+        if (res.completed) {
+          this.wallet += res.completed.reward;
+          this.missionsCompleted += 1;
+          this._saveProgress();
+          this.ui.setWallet(this.wallet);
+          this.ui.showToast(`Ride Complete! Earned +₹ ${res.completed.reward} at ${res.completed.destName}.`, 4800);
+          this._syncTelemetryAttrs(true);
+        }
+      }
       this.sceneManager.updateShadowFocus(focusPos);
 
       // Update fast HUD values (speedometer / interact prompt) smoothly
+      this.currentNpc = this.isDriving || !this.missionManager ? null : this.missionManager.findNearestNpc(this.player.position);
       this.currentInteractable = this.isDriving ? null : this.worldBuilder.findNearestInteractable(this.player.position);
       const nearCarNow = this.isPlayerNearVehicle();
       const prompt = this.isDriving
         ? null
         : nearCarNow
           ? { label: `Enter ${this.vehicle.name}` }
-          : this.currentInteractable;
+          : this.currentNpc
+            ? { label: `Talk to ${this.currentNpc.name}` }
+            : this.currentInteractable;
 
       this.minimapTimer += dt;
       const updateMinimap = this.minimapTimer >= 0.065; // ~15 Hz saves CPU on Android
@@ -486,6 +596,14 @@ export class Game {
       this.hudSlowTimer += dt;
       const updateStats = this.hudSlowTimer >= 0.2; // ~5 Hz for text stats / FPS
       if (updateStats) this.hudSlowTimer = 0;
+
+      const mapExtra = updateMinimap
+        ? {
+            trafficVehicles: this.trafficManager?.getActiveVehicles() || [],
+            missionNpcs: this.missionManager?.getNpcMapMarkers() || [],
+            activeMission: this.missionManager?.getActiveMission() || null,
+          }
+        : null;
 
       this.ui.updateHUD({
         focusPos,
@@ -499,6 +617,11 @@ export class Game {
         subSteps: this.lastSubSteps,
         renderStats: updateStats ? this.sceneManager.getRenderStats() : null,
         chunkStats: updateStats && this.chunkManager ? this.chunkManager.getChunkStats() : null,
+        trafficStats: updateStats && this.trafficManager ? this.trafficManager.getStats() : null,
+        pedStats: updateStats && this.pedManager ? this.pedManager.getStats() : null,
+        mapExtra,
+        activeMission: this.missionManager?.getActiveMission() || null,
+        missionDistance,
         presetLabel: this.settings.get('graphics').toUpperCase(),
         zoneName: this.detectZone(focusPos),
         interactable: prompt,

@@ -149,8 +149,16 @@ export const GRAPHICS_PRESETS = {
   },
 };
 
+export const TRAFFIC_DENSITY_PRESETS = {
+  off: { label: 'Off', maxVehicles: 0, maxPeds: 0 },
+  low: { label: 'Low', maxVehicles: 6, maxPeds: 10 },
+  medium: { label: 'Medium', maxVehicles: 12, maxPeds: 18 },
+  high: { label: 'High', maxVehicles: 18, maxPeds: 28 },
+};
+
 export const DEFAULT_SETTINGS = {
   graphics: 'medium', // Overridden to 'low' on Android/mobile when no saved preference exists
+  trafficDensity: 'medium', // Overridden to 'low' on Android/mobile for steady 52-60 FPS
   mouseSensitivity: 1.0,
   invertY: false,
   touchControls: 'auto', // 'auto' | 'on' | 'off'
@@ -167,5 +175,5 @@ export const STORAGE_KEYS = {
 export const INITIAL_PLAYER_STATE = {
   wallet: 1500,
   zone: 'Subhash Chowk',
-  milestone: 'Milestone 2 Perf',
+  milestone: 'Milestone 4',
 };

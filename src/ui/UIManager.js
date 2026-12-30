@@ -1,11 +1,12 @@
-import { GRAPHICS_PRESETS, INITIAL_PLAYER_STATE } from '../config/constants.js';
+import { GRAPHICS_PRESETS, TRAFFIC_DENSITY_PRESETS, INITIAL_PLAYER_STATE } from '../config/constants.js';
 import { formatCoordinates } from '../world/GeoProjection.js';
 import { Minimap } from './Minimap.js';
 import { MobileControls } from './MobileControls.js';
 
 /**
  * Manages all game UI screens: Loading screen, Main Menu, active HUD,
- * Pause menu, Settings modal, Controls reference, and interaction toasts.
+ * Pause menu, Settings modal, Controls reference, NPC dialogue, mission card,
+ * and interaction toasts.
  */
 export class UIManager {
   constructor(root, { settings, input, callbacks }) {
@@ -18,6 +19,7 @@ export class UIManager {
     this.mobileControls = null;
     this.toastTimeout = null;
     this.activeModal = null;
+    this.dialogueNpc = null;
 
     this.renderShell();
     this.cacheRefs();
@@ -61,7 +63,7 @@ export class UIManager {
             </button>
           </div>
           <div class="menu-meta">
-            <span>Milestone 3.5 &bull; Dense UP City, Facades &amp; Vehicle Camera</span>
+            <span>Milestone 4 &bull; Living City: AI Traffic, NPCs &amp; Missions</span>
             <span>Data &copy; OpenStreetMap contributors (ODbL 1.0)</span>
           </div>
         </div>
@@ -87,6 +89,21 @@ export class UIManager {
             <div class="hud-coords-row">
               <i class="fa-solid fa-location-dot" aria-hidden="true"></i>
               <span id="hud-coords" class="hud-coords">26.4660°N  79.5125°E</span>
+            </div>
+          </div>
+
+          <div id="hud-mission" class="hud-mission hidden" aria-label="Active mission">
+            <div class="mission-head">
+              <i class="fa-solid fa-flag-checkered" aria-hidden="true"></i>
+              <span id="mission-title">Hospital Drop-Off</span>
+              <button id="btn-cancel-mission" type="button" class="mission-cancel" title="Cancel Mission" aria-label="Cancel Mission">
+                <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+              </button>
+            </div>
+            <div id="mission-dest" class="mission-dest">Drop Sunita at District Hospital</div>
+            <div class="mission-meta">
+              <span id="mission-dist">480 m</span>
+              <span id="mission-reward" class="mission-reward">+ ₹ 350</span>
             </div>
           </div>
         </div>
@@ -142,6 +159,24 @@ export class UIManager {
           <span id="interact-label">Interact</span>
         </div>
 
+        <!-- NPC DIALOGUE PANEL -->
+        <div id="hud-dialogue" class="hud-dialogue hidden" role="dialog" aria-label="NPC Dialogue">
+          <div class="dlg-header">
+            <i class="fa-solid fa-comments dlg-icon" aria-hidden="true"></i>
+            <div>
+              <div id="dlg-name" class="dlg-name">Sunita</div>
+              <div id="dlg-role" class="dlg-role">Commuter</div>
+            </div>
+          </div>
+          <p id="dlg-text" class="dlg-text"></p>
+          <div class="dlg-actions">
+            <button id="btn-dlg-accept" type="button" class="btn btn-primary dlg-btn hidden">
+              <i class="fa-solid fa-flag-checkered" aria-hidden="true"></i> ACCEPT RIDE
+            </button>
+            <button id="btn-dlg-close" type="button" class="btn btn-secondary dlg-btn">CLOSE</button>
+          </div>
+        </div>
+
         <div id="hud-toast" class="hud-toast hidden" role="status"></div>
 
         <div id="pc-hint" class="pc-hint">
@@ -188,6 +223,15 @@ export class UIManager {
               <div class="segmented" id="opt-graphics">
                 ${Object.entries(GRAPHICS_PRESETS)
                   .map(([k, v]) => `<button type="button" data-graphics="${k}" class="seg-btn">${v.label}</button>`)
+                  .join('')}
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <label for="opt-traffic">Traffic &amp; NPC Density</label>
+              <div class="segmented" id="opt-traffic">
+                ${Object.entries(TRAFFIC_DENSITY_PRESETS)
+                  .map(([k, v]) => `<button type="button" data-traffic="${k}" class="seg-btn">${v.label}</button>`)
                   .join('')}
               </div>
             </div>
@@ -296,10 +340,11 @@ export class UIManager {
               </div>
               <div class="mission-preview-box">
                 <div class="mission-preview-head">
-                  <i class="fa-solid fa-flag-checkered" aria-hidden="true"></i> MISSIONS (MILESTONE 7)
+                  <i class="fa-solid fa-flag-checkered" aria-hidden="true"></i> PASSENGER RIDES (LIVE)
                 </div>
-                <div class="mission-preview-item">Subhash Chowk &rarr; District Hospital Delivery &bull; <span>Planned</span></div>
-                <div class="mission-preview-item">NH-19 Corridor Checkpoint Run &bull; <span>Planned</span></div>
+                <div class="mission-preview-item">Sunita &rarr; District Hospital <span>+₹ 350</span></div>
+                <div class="mission-preview-item">Vikram &rarr; Arya Clinic <span>+₹ 280</span></div>
+                <div class="mission-preview-item">Dr. Mehta &rarr; Subhash Chowk <span>+₹ 400</span></div>
               </div>
             </div>
 
@@ -346,6 +391,17 @@ export class UIManager {
     this.speedoStatusEl = this.root.querySelector('#speedo-status');
     this.speedoCarEl = this.root.querySelector('#speedo-car');
     this.speedoCamLabelEl = this.root.querySelector('#speedo-cam-label');
+    this.walletEl = this.root.querySelector('#hud-wallet');
+    this.missionEl = this.root.querySelector('#hud-mission');
+    this.missionTitleEl = this.root.querySelector('#mission-title');
+    this.missionDestEl = this.root.querySelector('#mission-dest');
+    this.missionDistEl = this.root.querySelector('#mission-dist');
+    this.missionRewardEl = this.root.querySelector('#mission-reward');
+    this.dialogueEl = this.root.querySelector('#hud-dialogue');
+    this.dlgNameEl = this.root.querySelector('#dlg-name');
+    this.dlgRoleEl = this.root.querySelector('#dlg-role');
+    this.dlgTextEl = this.root.querySelector('#dlg-text');
+    this.dlgAcceptBtn = this.root.querySelector('#btn-dlg-accept');
     this.interactPrompt = this.root.querySelector('#interact-prompt');
     this.interactLabel = this.root.querySelector('#interact-label');
     this.toastEl = this.root.querySelector('#hud-toast');
@@ -381,6 +437,17 @@ export class UIManager {
     this.root.querySelector('#btn-close-locations').addEventListener('click', () => this.closeModal());
     this.root.querySelector('#btn-done-locations').addEventListener('click', () => this.closeModal());
 
+    this.root.querySelector('#btn-dlg-close').addEventListener('click', () => this.closeDialogue());
+    this.dlgAcceptBtn.addEventListener('click', () => {
+      if (this.dialogueNpc && this.dialogueNpc.mission && this.callbacks.onAcceptMission) {
+        this.callbacks.onAcceptMission(this.dialogueNpc.mission);
+      }
+      this.closeDialogue();
+    });
+    this.root.querySelector('#btn-cancel-mission').addEventListener('click', () => {
+      if (this.callbacks.onCancelMission) this.callbacks.onCancelMission();
+    });
+
     const camBtn = this.root.querySelector('#btn-drive-cam');
     if (camBtn) {
       camBtn.addEventListener('click', () => {
@@ -407,6 +474,12 @@ export class UIManager {
     this.root.querySelectorAll('[data-graphics]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.settings.set('graphics', btn.dataset.graphics);
+      });
+    });
+
+    this.root.querySelectorAll('[data-traffic]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.settings.set('trafficDensity', btn.dataset.traffic);
       });
     });
 
@@ -626,6 +699,11 @@ export class UIManager {
       btn.classList.toggle('is-active', btn.dataset.graphics === gfx);
     });
 
+    const traffic = this.settings.get('trafficDensity');
+    this.root.querySelectorAll('[data-traffic]').forEach((btn) => {
+      btn.classList.toggle('is-active', btn.dataset.traffic === traffic);
+    });
+
     const touchMode = this.settings.get('touchControls');
     this.root.querySelectorAll('[data-touch]').forEach((btn) => {
       btn.classList.toggle('is-active', btn.dataset.touch === touchMode);
@@ -655,6 +733,29 @@ export class UIManager {
       this.mobileControls.setVisible(isTouchOn);
       this.pcHintEl.classList.toggle('hidden', isTouchOn);
     }
+  }
+
+  setWallet(amount) {
+    if (this.walletEl) {
+      this.walletEl.textContent = `₹ ${Math.round(amount).toLocaleString('en-IN')}`;
+    }
+  }
+
+  openDialogue(npc) {
+    this.dialogueNpc = npc;
+    this.dlgNameEl.textContent = npc.name;
+    this.dlgRoleEl.textContent = npc.role;
+    this.dlgTextEl.textContent = npc.dialogue;
+    this.dlgAcceptBtn.classList.toggle('hidden', !npc.mission);
+    if (npc.mission) {
+      this.dlgAcceptBtn.innerHTML = `<i class="fa-solid fa-flag-checkered" aria-hidden="true"></i> ACCEPT RIDE (+₹ ${npc.mission.reward})`;
+    }
+    this.dialogueEl.classList.remove('hidden');
+  }
+
+  closeDialogue() {
+    this.dialogueNpc = null;
+    if (this.dialogueEl) this.dialogueEl.classList.add('hidden');
   }
 
   setDriveCameraLabel(view) {
@@ -699,6 +800,11 @@ export class UIManager {
     subSteps = 0,
     renderStats = null,
     chunkStats = null,
+    trafficStats = null,
+    pedStats = null,
+    mapExtra = null,
+    activeMission = null,
+    missionDistance = null,
     presetLabel = 'LOW',
     zoneName,
     interactable,
@@ -709,7 +815,20 @@ export class UIManager {
   }) {
     this._lastFocusPos = focusPos;
     if (updateMinimap && this.minimap) {
-      this.minimap.render(focusPos, focusYaw, cameraYaw, vehicle, isDriving);
+      this.minimap.render(focusPos, focusYaw, cameraYaw, vehicle, isDriving, mapExtra);
+    }
+
+    // Active passenger mission card
+    if (this.missionEl) {
+      this.missionEl.classList.toggle('hidden', !activeMission);
+      if (activeMission) {
+        this.missionTitleEl.textContent = activeMission.title;
+        this.missionDestEl.textContent = `Drop ${activeMission.passenger} at ${activeMission.destName}`;
+        this.missionRewardEl.textContent = `+ ₹ ${activeMission.reward}`;
+        if (missionDistance !== null) {
+          this.missionDistEl.textContent = this._formatDist(missionDistance);
+        }
+      }
     }
 
     if (updateStats) {
@@ -730,6 +849,9 @@ export class UIManager {
           `Draws ${renderStats.calls}  Tris ${(renderStats.triangles / 1000).toFixed(1)}k`;
         if (chunkStats) {
           text += `\nChk ${chunkStats.loaded}/${chunkStats.totalIndexed}  LOD ${chunkStats.lodHigh}/${chunkStats.lodLow}  Col ${chunkStats.chunkColliders}`;
+        }
+        if (trafficStats || pedStats) {
+          text += `\nAI ${trafficStats ? trafficStats.active : 0}V  ${pedStats ? pedStats.active : 0}P`;
         }
         if (isDriving && vehicle) {
           text +=

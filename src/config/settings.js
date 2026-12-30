@@ -15,6 +15,7 @@ export class SettingsManager {
     this.defaults = {
       ...DEFAULT_SETTINGS,
       graphics: isMobileDevice() ? 'low' : 'medium',
+      trafficDensity: isMobileDevice() ? 'low' : 'medium',
     };
     this.values = { ...this.defaults };
     this.listeners = new Set();

@@ -698,6 +698,10 @@ body {
   gap: 6px;
 }
 
+#opt-traffic {
+  grid-template-columns: repeat(4, 1fr);
+}
+
 .seg-btn {
   appearance: none;
   background: rgba(255, 255, 255, 0.05);
@@ -1381,5 +1385,126 @@ body {
   border-color: var(--accent);
   color: #fff;
 }
+
+/* ===== MILESTONE 4: ACTIVE MISSION CARD & NPC DIALOGUE ===== */
+.hud-mission {
+  margin-top: 8px;
+  width: clamp(148px, 19vw, 210px);
+  background: rgba(13, 19, 28, 0.88);
+  border: 1px solid rgba(20, 184, 166, 0.48);
+  border-radius: var(--radius-sm);
+  padding: 7px 9px;
+  backdrop-filter: blur(8px);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+  pointer-events: auto;
+}
+
+.mission-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-display);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: #5eead4;
+}
+
+.mission-cancel {
+  appearance: none;
+  margin-left: auto;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 0 3px;
+  font-size: 0.78rem;
+}
+
+.mission-cancel:hover {
+  color: #f87171;
+}
+
+.mission-dest {
+  margin-top: 2px;
+  font-size: 0.7rem;
+  color: #e2e8f0;
+  line-height: 1.25;
+}
+
+.mission-meta {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+  font-family: var(--font-display);
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #94a3b8;
+}
+
+.mission-reward {
+  color: #4ade80;
+}
+
+.hud-dialogue {
+  position: absolute;
+  left: 50%;
+  bottom: max(68px, calc(env(safe-area-inset-bottom) + 52px));
+  transform: translateX(-50%);
+  width: min(440px, 90vw);
+  background: rgba(12, 18, 26, 0.94);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.52);
+  z-index: 30;
+  pointer-events: auto;
+}
+
+.dlg-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.dlg-icon {
+  color: var(--accent);
+  font-size: 1.15rem;
+}
+
+.dlg-name {
+  font-family: var(--font-display);
+  font-size: 1.02rem;
+  font-weight: 700;
+  color: #fff;
+  line-height: 1.05;
+}
+
+.dlg-role {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+}
+
+.dlg-text {
+  font-size: 0.84rem;
+  line-height: 1.42;
+  color: #e2e8f0;
+  margin-bottom: 10px;
+}
+
+.dlg-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.dlg-btn {
+  padding: 0.48rem 0.9rem;
+  font-size: 0.82rem;
+  letter-spacing: 0.08em;
+}
+
 
 

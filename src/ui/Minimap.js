@@ -34,7 +34,7 @@ export class Minimap {
     return r >= 1000 ? `${(r / 1000).toFixed(1)}km` : `${r}m`;
   }
 
-  render(focusPos, headingYaw, cameraYaw, vehicle = null, isDriving = false) {
+  render(focusPos, headingYaw, cameraYaw, vehicle = null, isDriving = false, extra = null) {
     const ctx = this.ctx;
     const w = this.canvas.width;
     const h = this.canvas.height;
@@ -156,7 +156,7 @@ export class Minimap {
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // 3. Starter Interactables / mission marker pins
+    // 3. Starter Interactables
     for (const item of this.mapData.interactables) {
       ctx.fillStyle = item.color;
       ctx.beginPath();
@@ -191,6 +191,54 @@ export class Minimap {
           ctx.fillText(glyph, sx, sy + 0.3);
         }
       }
+    }
+
+    // 4b. Live AI Traffic dots
+    if (extra && extra.trafficVehicles) {
+      for (const tv of extra.trafficVehicles) {
+        const sx = toX(tv.x);
+        const sy = toY(tv.z);
+        if (Math.abs(sx) > cx + 6 || Math.abs(sy) > cy + 6) continue;
+        ctx.fillStyle = tv.type === 'auto' ? '#facc15' : tv.type === 'bus' ? '#60a5fa' : tv.type === 'bike' ? '#f97316' : '#cbd5e1';
+        ctx.beginPath();
+        ctx.arc(sx, sy, tv.type === 'bus' ? 2.8 : 2.1, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // 4c. Interactive Mission NPCs (diamonds) & active drop-off beacon (clamped to radar edge!)
+    if (extra && extra.missionNpcs) {
+      for (const n of extra.missionNpcs) {
+        const sx = toX(n.x);
+        const sy = toY(n.z);
+        if (Math.abs(sx) > cx + 6 || Math.abs(sy) > cy + 6) continue;
+        ctx.fillStyle = n.color;
+        ctx.strokeStyle = '#0d1117';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(sx, sy, n.hasMission ? 3.8 : 2.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+
+    if (extra && extra.activeMission) {
+      const m = extra.activeMission;
+      let sx = toX(m.destX);
+      let sy = toY(m.destZ);
+      const maxEdge = Math.min(cx, cy) - 10;
+      const d = Math.hypot(sx, sy);
+      if (d > maxEdge) {
+        sx = (sx / d) * maxEdge;
+        sy = (sy / d) * maxEdge;
+      }
+      ctx.fillStyle = '#14b8a6';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(sx, sy, 5.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
     }
 
     // 5. Parked car icon when walking

@@ -786,6 +786,16 @@ export class WorldBuilder {
     return best;
   }
 
+  /**
+   * Returns live traffic light phase ('green' | 'amber' | 'red') for 'EW' (NH-19) or 'NS' (Dibiyapur Rd).
+   */
+  getSignalState(axis = 'EW') {
+    const localT = axis === 'EW' ? this.signalTimer : (this.signalTimer + 8) % 16;
+    if (localT < 6.5) return 'green';
+    if (localT < 8.0) return 'amber';
+    return 'red';
+  }
+
   update(dt) {
     // Only update emissive properties when phase crosses a boundary
     const prevPhaseBucket = this.signalTimer < 6.5 ? 0 : this.signalTimer < 8.0 ? 1 : this.signalTimer < 14.5 ? 2 : 3;

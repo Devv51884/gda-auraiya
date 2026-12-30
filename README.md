@@ -33,6 +33,13 @@ A playable 3D open-world prototype set in **Auraiya, Uttar Pradesh, India**, bui
 - **Hardened Player ↔ Vehicle Interaction:** Added `InputManager.resetWalkState()` (prevents `Space` handbrake from queueing a post-exit jump), `Player.resetPose()` (clears frozen mid-stride limbs on enter/exit), and 8-direction collision-checked exit placement (`2.15m` lateral clearance) preventing player/vehicle mesh overlap.
 - **Optional Front / Hood Driving Camera:** Toggle smoothly between **Rear Chase** and **Front / Hood View** via **`C`** on PC or the **`CAM` (`fa-eye`)** button in the driving speedometer header.
 
+## Milestone 4 Features (Implemented)
+
+- **AI Indian Traffic (`src/ai/TrafficManager.js`):** Low-poly shared-material **Cars**, iconic green-yellow **Auto-Rickshaws**, commuter **Motorcycles with riders**, and blue/cream/orange **UPSRTC-style Buses** following road lanes across Subhash Chowk, Sadar Bazaar, Station Road, Dibiyapur Rd, and real OSM **NH-19** segments. Vehicles obey **live Subhash Chowk traffic signals** (stopping smoothly on red/amber), turn around intersections, brake/queue behind other vehicles and the player, gently separate on player bumps, and cull beyond `210m`.
+- **Sidewalk Pedestrians & Vendors (`src/ai/PedestrianManager.js`):** Articulated walking NPCs following strict sidewalk paths (zero building walk-through), pausing politely to face the player nearby, with walk/idle animations culled beyond `95m`. Added roadside **chai wallah**, **fruit/vegetable market carts (thelas)**, and District Hospital compound pedestrians.
+- **NPC Dialogue & Passenger Transport Missions (`src/missions/MissionManager.js`):** Talk (`E`/`USE`) to **Sunita** (`Hospital Drop-Off`, `+₹ 350`), **Vikram** (`Clinic Express Ride`, `+₹ 280`), **Dr. Mehta** (`Return to Subhash Chowk`, `+₹ 400`), or **Ramesh** (local chai banter). Active rides show a live distance card, pulsing 3D drop-off beacon, minimap destination marker, and save earned **Wallet `₹`** rewards to `LocalStorage`.
+- **Traffic & NPC Density Setting:** `Off` / `Low` (default on Android/POCO X6 5G: `6V / 10P`) / `Medium` (`12V / 18P`) / `High` (`18V / 28P`) toggleable live in Settings, with live `AI xV yP` readout in `#hud-perf`.
+
 ## Roadmap
 
 - **Milestone 4:** Expand real OSM chunk coverage along SH-21 & NH-19 to Dibiyapur, Phaphund, Babarpur Ajitmal, Muradganj & Yamuna riverbanks
